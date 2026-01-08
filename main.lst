@@ -1,0 +1,1857 @@
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\main.asm
+  1   0000              ; main.asm - Programa principal Conecta 4 (ZX Spectrum)
+  2   0000              ; Inicialización, bucle principal, gestión de jugadas y subrutinas auxiliares
+  3   0000
+  4   0000                  DEVICE ZXSPECTRUM48
+  5   0000                  ORG $8000
+  6   8000 31 00 00         LD SP, 0
+  7   8003 3E 00            LD A, 0 ; Valor inicial de A
+  8   8005 D3 FE            OUT ($FE), A ; Colorea el marco de la pantalla en negro
+  9   8007 C3 61 C0         JP INICIO
+ 10   800A
+ 11   800A              ; INCLUDES - módulos y rutinas auxiliares
+ 12   800A                  INCLUDE "colors.asm"         ; Definiciones de colores y jugadores
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\colors.asm
+  1+  800A              ; CONSTANTES DE COLORES
+  2+  800A              ; Valores de atributos de color para texto y gráficos en ZX Spectrum.
+  3+  800A              COLOR_TEXTO_AZUL     EQU 1    ; Color azul (atributo de color 1)
+  4+  800A              COLOR_TEXTO_ROJO     EQU 2    ; Color rojo  (atributo de color 2)
+  5+  800A              COLOR_TEXTO_AMARILLO EQU 6   ; Color amarillo (atributo de color 6)
+  6+  800A              BLINK                EQU 128  ; Bit de parpadeo (MSB del atributo). Combinar con OR: BLINK | color
+  7+  800A
+  8+  800A              ; DEFINICIÓN DE COLORES
+  9+  800A              ; Algunos colores (AZUL, NEGRO) están reservados para el tablero y el fondo.
+ 10+  800A              NEGRO               EQU 0    ; Color negro (valor 0) - Usado para fondo y elementos neutros.
+ 11+  800A              AZUL                EQU 1    ; Color azul (valor 1) - Usado para el tablero.
+ 12+  800A
+ 13+  800A              ; COLORES DISPONIBLES PARA FICHAS DE JUGADORES
+ 14+  800A              COLOR_ROJO                EQU 2
+ 15+  800A              COLOR_MAGENTA             EQU 3
+ 16+  800A              COLOR_VERDE               EQU 4
+ 17+  800A              COLOR_CELESTE             EQU 5
+ 18+  800A              COLOR_AMARILLO            EQU 6
+ 19+  800A              COLOR_BLANCO              EQU 7
+ 20+  800A
+ 21+  800A              ; Color específico para el fondo de la pantalla del ganador.
+ 22+  800A              COLOR_NEGRO_FONDO_GANADOR EQU NEGRO
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\colors.asm
+ 13   800A                  INCLUDE "variables.asm"      ; Variables globales y estado del juego
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\variables.asm
+  1+  800A 18 FE        VARIABLES: JR VARIABLES
+  2+  800C              ; variables.asm - Definición de constantes globales para el juego
+  3+  800C              JUGADOR1 EQU 1
+  4+  800C              JUGADOR2 EQU 2
+  5+  800C              ; TOCA AQUI PARA MODIFICAR EL COLOR DE CUALQUIERA DE LOS DOS JUGADORES
+  6+  800C              ; NOTA, UTILIZAR EL COLOR AZUL O EL NEGRO RESULTARÁ EN QUE NO SE NOTEN
+  7+  800C              ; DIFERENCIAS ENTRE LAS FICHAS Y EL FONDO O LOS BORDES DEL TABLERO
+  8+  800C              COLOR_JUGADOR1 EQU COLOR_CELESTE
+  9+  800C              COLOR_JUGADOR2 EQU COLOR_MAGENTA
+ 10+  800C              ; DEFINICION DEL JUGADOR ACTUAL Y SU COLOR
+ 11+  800C 02           JUGADOR_ACTUAL: DB JUGADOR2
+ 12+  800D 03           COLOR_JUGADOR_ACTUAL: DB COLOR_JUGADOR2
+ 13+  800E 00           GANADOR: DB 0 ; Almacena el color del jugador ganador. 0 si no hay ganador.
+ 14+  800F              ; CONTADOR: valor usado para temporización en rutinas de espera (delay)
+ 15+  800F              CONTADOR EQU $0625
+ 16+  800F              ; NUM_FILAS: número total de filas en la pantalla (útil para posicionamiento y bucles)
+ 17+  800F              NUM_FILAS EQU 24
+ 18+  800F              ; NUM_COLS: número total de columnas en la pantalla (útil para posicionamiento y bucles)
+ 19+  800F              NUM_COLS EQU 32
+ 20+  800F              ; DIMENSIONES DEL TABLERO
+ 21+  800F              FILAS_TABLERO EQU 6
+ 22+  800F              COLUMNAS_TABLERO EQU 7
+ 23+  800F              ; Constantes para el cálculo de desplazamiento en la memoria del tablero (TABLERO_ACTUAL).
+ 24+  800F              COLUMN_BOARD_SIZE EQU 7 ; Desplazamiento para moverse entre columnas en la memoria del tablero.
+ 25+  800F              ROW_BOARD_SIZE    EQU 1 ; Desplazamiento para moverse entre filas en la memoria del tablero.
+ 26+  800F              ; CONTADORES DE CONSECUTIVOS
+ 27+  800F 00           LEFT_COUNTER: DB 0
+ 28+  8010 00           RIGHT_COUNTER: DB 0
+ 29+  8011              ; TABLERO EN DB
+ 30+  8011 FF FF FF FF  TOP_BORDER:     DB $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF
+ 30+  8015 FF FF FF FF
+ 31+  8019 00 00 00 00  TABLERO_ACTUAL: DB 0,0,0,0,0,0, $FF ; 00 10 20 30 40 50 (TOP LEFT CORNER TO BOTTOM LEFT CORNER)
+ 31+  801D 00 00 FF
+ 32+  8020 00 00 00 00                  DB 0,0,0,0,0,0, $FF ; 01 11 21 31 41 51
+ 32+  8024 00 00 FF
+ 33+  8027 00 00 00 00                  DB 0,0,0,0,0,0, $FF ; 02 12 22 32 42 52
+ 33+  802B 00 00 FF
+ 34+  802E 00 00 00 00                  DB 0,0,0,0,0,0, $FF ; 03 13 23 33 43 53
+ 34+  8032 00 00 FF
+ 35+  8035 00 00 00 00                  DB 0,0,0,0,0,0, $FF ; 04 14 24 34 44 54
+ 35+  8039 00 00 FF
+ 36+  803C 00 00 00 00                  DB 0,0,0,0,0,0, $FF ; 05 15 25 35 45 55
+ 36+  8040 00 00 FF
+ 37+  8043 00 00 00 00                  DB 0,0,0,0,0,0, $FF ; 06 16 26 36 46 56 (TOP RIGHT CORNER TO BOTTOM RIGHT CORNER)
+ 37+  8047 00 00 FF
+ 38+  804A FF FF FF FF                  DB $FF, $FF, $FF, $FF, $FF, $FF, $FF
+ 38+  804E FF FF FF
+ 39+  8051
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\variables.asm
+ 14   8051                  INCLUDE "keyboard.asm"       ; Rutinas de lectura de teclado
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\keyboard.asm
+  1+  8051              ; keyboard.asm - rutinas de lectura de teclado
+  2+  8051              ; Convención general:
+  3+  8051              ;  - El puerto de teclado se accede con IN A,(C) usando C=$FE (puerto 0xFE típico de ZX Spectrum)
+  4+  8051              ;  - El código prueba bits concretos del registro A (BIT n, A). Si el bit es 0 => tecla pulsada
+  5+  8051              ;  - Después de detectar una pulsación, las rutinas esperan a la liberación de la tecla
+  6+  8051              ;    haciendo bucles que leen IN A,(C) y comparan (A AND $1F) con $1F (estado sin teclas).
+  7+  8051
+  8+  8051              ; K_SON
+  9+  8051              ; RECIBE: Nada
+ 10+  8051              ; DEVUELVE:
+ 11+  8051              ;   D: Contiene el carácter 'S' o 'N' pulsado.
+ 12+  8051              ; USO: Espera a que el usuario pulse la tecla 'S' o 'N' y devuelve el carácter correspondiente.
+ 13+  8051              ; NOTAS: Incluye un mecanismo anti-rebote simple (espera a la liberación de la tecla).
+ 14+  8051              K_SON:
+ 15+  8051 0E FE            LD C, $FE            ; puerto de lectura del teclado
+ 16+  8053
+ 17+  8053              ; KSON_BUCLE
+ 18+  8053              ; - Bucle que escanea el teclado hasta detectar S o N
+ 19+  8053              KSON_BUCLE:
+ 20+  8053 06 FD            LD B, $FD            ; (valor de fila / máscara usada en el esquema de teclado)
+ 21+  8055 ED 78            IN A, (C)            ; leer estado de las líneas del teclado
+ 22+  8057 CB 4F            BIT 1, A             ; prueba el bit 1 -> si Z (bit=0) la tecla correspondiente está pulsada
+ 23+  8059 28 0E            JR Z, KSON_S
+ 24+  805B
+ 25+  805B 06 7F            LD B, $7F            ; cambiar máscara/fila para comprobar la otra tecla
+ 26+  805D ED 78            IN A, (C)
+ 27+  805F CB 5F            BIT 3, A             ; prueba el bit 3 -> si Z la tecla 'N' está pulsada
+ 28+  8061 28 02            JR Z, KSON_N
+ 29+  8063
+ 30+  8063 20 EE            JR NZ, KSON_BUCLE    ; si ninguna detectada, repetir
+ 31+  8065
+ 32+  8065              KSON_N:
+ 33+  8065 16 4E            LD D, 'N'            ; devuelve en D el carácter 'N' si se detectó esa tecla
+ 34+  8067 18 02            JR KSON_RELEASE
+ 35+  8069
+ 36+  8069              KSON_S:
+ 37+  8069 16 53            LD D, 'S'            ; devuelve en D el carácter 'S' si se detectó esa tecla
+ 38+  806B
+ 39+  806B              ; KSON_RELEASE
+ 40+  806B              ; - Espera a que la tecla no este pulsada antes de retornar (anti-rebotes/simple debounce)
+ 41+  806B              KSON_RELEASE:
+ 42+  806B ED 78            IN A, (C)
+ 43+  806D E6 1F            AND $1F
+ 44+  806F FE 1F            CP $1F
+ 45+  8071 20 F8            JR NZ, KSON_RELEASE
+ 46+  8073
+ 47+  8073 C9               RET ; FIN DE KSON (D contiene 'S' o 'N')
+ 48+  8074
+ 49+  8074              ; K_LR_E
+ 50+  8074              ; RECIBE: Nada
+ 51+  8074              ; DEVUELVE:
+ 52+  8074              ;   D: Carácter de la tecla pulsada ('Q', 'W', 'E', 'I', 'O', 'P').
+ 53+  8074              ; USO: Lee la entrada del teclado para las acciones del juego (mover y soltar ficha)
+ 54+  8074              ;      para ambos jugadores.
+ 55+  8074              ; NOTAS: Guarda y restaura el registro AF. Llama a subrutinas para gestionar la
+ 56+  8074              ;        lectura específica de cada jugador y el anti-rebote.
+ 57+  8074              K_LR_E:
+ 58+  8074 0E FE            LD C, $FE            ; puerto de lectura
+ 59+  8076 F5               PUSH AF
+ 60+  8077
+ 61+  8077              ; Bucle de lectura de teclado para el Jugador 1 (Q, W, E).
+ 62+  8077              KLRE_BUCLE:
+ 63+  8077 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+ 64+  807A FE 02            CP 2
+ 65+  807C 28 12            JR Z, KLRE_BUCLE_J2
+ 66+  807E 06 FB            LD B, $FB            ; seleccionar/activar fila de teclado
+ 67+  8080 ED 78            IN A, (C)
+ 68+  8082 CB 47            BIT 0, A             ; si bit0 = 0 -> tecla Q
+ 69+  8084 28 3A            JR Z, KLRE_Q
+ 70+  8086 CB 4F            BIT 1, A             ; si bit1 = 0 -> tecla W
+ 71+  8088 28 32            JR Z, KLRE_W
+ 72+  808A CB 57            BIT 2, A
+ 73+  808C 28 2A            JR Z, KLRE_E
+ 74+  808E
+ 75+  808E 18 E7            JR KLRE_BUCLE       ; repetir hasta detectar una tecla
+ 76+  8090
+ 77+  8090              ; Bucle de lectura de teclado para el Jugador 2 (I, O, P).
+ 78+  8090              KLRE_BUCLE_J2:
+ 79+  8090 06 DF            LD B, $DF            ; seleccionar/activar fila de teclado
+ 80+  8092 ED 78            IN A, (C)
+ 81+  8094 CB 47            BIT 0, A             ; si bit0 = 0 -> tecla P
+ 82+  8096 28 0A            JR Z, KLRE_P
+ 83+  8098 CB 4F            BIT 1, A             ; si bit1 = 0 -> tecla O
+ 84+  809A 28 0A            JR Z, KLRE_O
+ 85+  809C CB 57            BIT 2, A
+ 86+  809E 28 0A            JR Z, KLRE_I
+ 87+  80A0
+ 88+  80A0 18 EE            JR KLRE_BUCLE_J2       ; repetir hasta detectar una tecla
+ 89+  80A2
+ 90+  80A2              KLRE_P:
+ 91+  80A2 16 50            LD D, 'P'   ; devuelve en D el carácter 'P' si se detectó esa tecla
+ 92+  80A4 18 06            JR KLRE_RELEASE_IOP
+ 93+  80A6
+ 94+  80A6              KLRE_O:
+ 95+  80A6 16 4F            LD D, 'O'   ; devuelve en D el carácter 'O' si se detectó esa tecla
+ 96+  80A8 18 02            JR KLRE_RELEASE_IOP
+ 97+  80AA
+ 98+  80AA              KLRE_I:
+ 99+  80AA 16 49            LD D, 'I'   ; devuelve en D el carácter 'I' si se detectó esa tecla
+100+  80AC
+101+  80AC              ; Espera la liberación de las teclas I, O, P.
+102+  80AC              KLRE_RELEASE_IOP:
+103+  80AC 06 DF            LD B, $DF
+104+  80AE ED 78            IN A, (C)
+105+  80B0 E6 1F            AND $1F
+106+  80B2 FE 1F            CP $1F
+107+  80B4 20 F6            JR NZ, KLRE_RELEASE_IOP
+108+  80B6 F1               POP AF
+109+  80B7 C9               RET
+110+  80B8
+111+  80B8              KLRE_E:
+112+  80B8 16 45            LD D, 'E'            ; devuelve 'E' en D
+113+  80BA 18 06            JR KLRE_RELEASE_QWE
+114+  80BC
+115+  80BC              KLRE_W:
+116+  80BC 16 57            LD D, 'W'            ; devuelve 'W' en D
+117+  80BE 18 02            JR KLRE_RELEASE_QWE
+118+  80C0
+119+  80C0              KLRE_Q:
+120+  80C0 16 51            LD D, 'Q'            ; devuelve 'Q' en D
+121+  80C2
+122+  80C2              ; Espera la liberación de las teclas Q, W, E.
+123+  80C2              KLRE_RELEASE_QWE:
+124+  80C2 06 FB            LD B, $FB
+125+  80C4 ED 78            IN A, (C)
+126+  80C6 E6 1F            AND $1F
+127+  80C8 FE 1F            CP $1F
+128+  80CA 20 F6            JR NZ, KLRE_RELEASE_QWE
+129+  80CC F1               POP AF
+130+  80CD C9               RET
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\keyboard.asm
+ 15   80CE                  INCLUDE "printat.asm"        ; Rutina de impresión en pantalla
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\printat.asm
+  1+  80CE              ; -------------------------------
+  2+  80CE              ; ZX Spectrum Text print library
+  3+  80CE              ; Daniel León - AOC - UFV 2020
+  4+  80CE              ; -------------------------------
+  5+  80CE
+  6+  80CE
+  7+  80CE              ; ----------------------------------------------------------------------------------------
+  8+  80CE              ; PRINTAT - Print a string in a position and attributes as per registers:
+  9+  80CE              ;		IN	A	: Bit 7=1 For Flash / Bit 6=1 For Brigh / Bit 5,4,3 for Paper / Bit 2,1,0 for Ink
+ 10+  80CE              ;		IN	B	: Row 0..23
+ 11+  80CE              ;		IN	C	: Column 0..31
+ 12+  80CE              ;		IN	IX	: Address of text (Text must end in a 0)
+ 13+  80CE              ; ----------------------------------------------------------------------------------------
+ 14+  80CE CD DD 80     PRINTAT:	CALL PREP_PRT				; Update Attribute var &Screen & Attributes pointers
+ 15+  80D1              ; ----------------------------------------------------------------------------------------
+ 16+  80D1              ;		VVV Do not move PRINTSTR below as PRINTAT continues into PRINTSTR routine
+ 17+  80D1              ; ----------------------------------------------------------------------------------------
+ 18+  80D1              ; PRINTSTR - Prints String - IX Points to the String start
+ 19+  80D1              ; ----------------------------------------------------------------------------------------
+ 20+  80D1 DD 7E 00     PRINTSTR:   LD A,(IX)					; A Contains first char to print
+ 21+  80D4 B7           			OR A						; check for end of string (0)
+ 22+  80D5 C8           			RET Z						; Finish printing if 0
+ 23+  80D6 CD 0B 81     			CALL PRINTCHNUM
+ 24+  80D9 DD 23        			INC IX						; Move to next char in string
+ 25+  80DB 18 F4        			JR PRINTSTR					; Start over printing sequence
+ 26+  80DD              ; ----------------------------------------------------------------------------------------
+ 27+  80DD
+ 28+  80DD
+ 29+  80DD              ;-----------------------------------------------------------------------------------------
+ 30+  80DD              ; PREP_PRT - Updates Print_Attr, SCR & ATTR Vars
+ 31+  80DD              ;-----------------------------------------------------------------------------------------
+ 32+  80DD 32 51 81     PREP_PRT:	LD (PRINT_ATTR),A			; Set Attribute
+ 33+  80E0 CD E6 80     PREP_PRT_2:	CALL CRtoSCREEN
+ 34+  80E3 C3 F8 80     			JP CRtoATTR
+ 35+  80E6              ;-----------------------------------------------------------------------------------------
+ 36+  80E6
+ 37+  80E6              ;-----------------------------------------------------------------------------------------
+ 38+  80E6              ; CRtoSCREEN - Converts a scr char coord into a SCREEN Address   b,c = y,x positions
+ 39+  80E6              ;	IN  - B=Row, C=Column
+ 40+  80E6              ;	OUT - HL=Address in screen also stored in (SCR_CUR_PTR)
+ 41+  80E6              ;	Conversion:
+ 42+  80E6              ;			Row FFfff   Column CCCCC
+ 43+  80E6              ;			HL=%010FF000 fffCCCCC
+ 44+  80E6              ;-----------------------------------------------------------------------------------------
+ 45+  80E6              CRtoSCREEN:
+ 46+  80E6 78           			LD A,B						; %___FFfff
+ 47+  80E7 F6 40        			OR #40						; %010FFfff
+ 48+  80E9 E6 F8        			AND #F8						; %010FF000
+ 49+  80EB 67           			LD H,A
+ 50+  80EC
+ 51+  80EC 78           			LD A,B						; %___FFfff
+ 52+  80ED E6 07        			AND #7						; %00000fff
+ 53+  80EF 0F           			RRCA						; %f00000ff
+ 54+  80F0 0F           			RRCA						; %ff00000f
+ 55+  80F1 0F           			RRCA						; %fff00000
+ 56+  80F2 B1           			OR C						; %fffCCCCC
+ 57+  80F3 6F           			LD L,A
+ 58+  80F4 22 4D 81                 LD (SCR_CUR_PTR),HL			; Update Variable
+ 59+  80F7 C9                       RET
+ 60+  80F8              ; ----------------------------------------------------------------------------------------
+ 61+  80F8
+ 62+  80F8
+ 63+  80F8
+ 64+  80F8              ;-----------------------------------------------------------------------------------------
+ 65+  80F8              ; CRtoATTR - Converts a screen char coord  into a ATTR Address  b,c = y,x positions
+ 66+  80F8              ;	IN  - B=Row, C=Column
+ 67+  80F8              ;	OUT - HL=Address in screen also stored in (SCR_ATTR_PTR)
+ 68+  80F8              ;	Conversion:
+ 69+  80F8              ;			Row FFfff   Column CCCCC
+ 70+  80F8              ;			HL=%010110FF fffCCCCC
+ 71+  80F8              ;-----------------------------------------------------------------------------------------
+ 72+  80F8              CRtoATTR:
+ 73+  80F8 78           			LD A,B						; %___FFfff
+ 74+  80F9 0F           			RRCA						; %f000FFff
+ 75+  80FA 0F           			RRCA						; %ff000FFf
+ 76+  80FB 0F           			RRCA						; %fff000FF
+ 77+  80FC 6F           			LD L,A
+ 78+  80FD E6 03        			AND 3						; %000000FF	value of FF can be only 00,01,10
+ 79+  80FF F6 58        			OR #58						; %010110FF value will be #58, #59 or #5A
+ 80+  8101 67           			LD H,A
+ 81+  8102
+ 82+  8102 7D           			LD A,L						; %fff000FF
+ 83+  8103 E6 E0        			AND #E0						; %fff00000
+ 84+  8105 B1           			OR C						; %fffCCCCC
+ 85+  8106 6F           			LD L,A
+ 86+  8107
+ 87+  8107 22 4F 81                 LD (SCR_ATTR_PTR),HL		; Update Variable
+ 88+  810A C9                       RET
+ 89+  810B              ; ----------------------------------------------------------------------------------------
+ 90+  810B
+ 91+  810B
+ 92+  810B
+ 93+  810B              ; ----------------------------------------------------------------------------------------
+ 94+  810B              ; PRINTCHNUM - Prints Char Number N (stored in A)
+ 95+  810B              ;-----------------------------------------------------------------------------------------
+ 96+  810B              PRINTCHNUM:	;SUB 32						; Adjust Ascii to charset
+ 97+  810B 26 00        			LD H,0						; Multiply value by 8 to get to right Char in Charset
+ 98+  810D 6F           			LD L,A
+ 99+  810E 29           			ADD HL,HL
+100+  810F 29           			ADD HL,HL
+101+  8110 29           			ADD HL,HL
+102+  8111 11 52 80     			LD DE, CHARSET-(8*32)		; Optimize in compile time (instead of sub 32)
+103+  8114 19           			ADD HL,DE
+104+  8115 EB           			EX  DE,HL					;Value in DE
+105+  8116              			; Continues to printchar below
+106+  8116              ; ----------------------------------------------------------------------------------------
+107+  8116
+108+  8116
+109+  8116              ; ----------------------------------------------------------------------------------------
+110+  8116              ; PRINTCHAR - Prints Char  (DE points to the char. Uses HL as last Cur Pointer)
+111+  8116              ; ----------------------------------------------------------------------------------------
+112+  8116              PRINTCHAR:
+113+  8116 06 08        			LD B,8						; 8 Lines per char
+114+  8118 2A 4D 81                 LD HL, (SCR_CUR_PTR)		; Load Cursor Pointer y,x
+115+  811B
+116+  811B 1A           BYTEPCHAR:	LD A,(DE)					; Get Char to be printed, first line
+117+  811C 77           			LD (HL),A					; Move to Printing location
+118+  811D 24                       INC H						; inc H so next line in char (ZX Spectrum Screen RAM)
+119+  811E 13                       INC DE 						; next line to be printed
+120+  811F 10 FA                    DJNZ BYTEPCHAR				; Repeat 8 lines
+121+  8121 3A 51 81                 LD A,(PRINT_ATTR) 			; Load Attributes to print char with
+122+  8124 2A 4F 81                 LD HL, (SCR_ATTR_PTR)
+123+  8127 77                       LD (HL),A
+124+  8128 21 4F 81                 LD HL, SCR_ATTR_PTR			; Get pointer to ATTR
+125+  812B 34                       INC (HL)					; Move Attribute cursor to next char
+126+  812C 21 4D 81     			LD HL, SCR_CUR_PTR
+127+  812F 34           			INC (HL)					; update Cursor pointer to next position
+128+  8130 C9                       RET
+129+  8131              ; ----------------------------------------------------------------------------------------
+130+  8131
+131+  8131
+132+  8131
+133+  8131              ; ----------------------------------------------------------------------------------------
+134+  8131              ; INK2PAPER - moves ink of attribute stored in (PRINT_ATTR) to paper and sets ink to 0
+135+  8131              ; 				Sets bright 1 and flash 0
+136+  8131              ; ----------------------------------------------------------------------------------------
+137+  8131 3A 51 81     INK2PAPER:	LD A, (PRINT_ATTR)		    ; Get storedAttribute
+138+  8134 E6 07                    AND 7						; get Attr INK in A
+139+  8136 07           			RLCA
+140+  8137 07           			RLCA
+141+  8138 07           			RLCA						; move Ink to Paper
+142+  8139 F6 40        			OR 64						; ink 0 bright 1
+143+  813B 32 51 81     			LD (PRINT_ATTR),A		    ; Get storedAttribute
+144+  813E C9           			RET
+145+  813F              ; ----------------------------------------------------------------------------------------
+146+  813F
+147+  813F
+148+  813F
+149+  813F
+150+  813F 21 00 40     CLEARSCR:	LD HL,$4000					; Erases screen by writing 0 to all pixels and attributes
+151+  8142 11 01 40     			LD DE,$4001
+152+  8145 01 FF 1A     			LD BC,6911
+153+  8148 36 00        			LD (HL),0
+154+  814A ED B0        			LDIR
+155+  814C C9           			RET
+156+  814D
+157+  814D
+158+  814D              SCR_CUR_PTR
+158+  814D 00 00          	db $00, $00				; Cursor Pointer in Screen (2 bytes) (HL)
+159+  814F 00 00        SCR_ATTR_PTR: 	db $00, $00				; Attr Pointer in Screen (2 bytes) (HL)
+160+  8151 00           PRINT_ATTR:		db $00					; Attribute used by printchar routine (1 byte)
+161+  8152
+162+  8152              CHARSET: incbin "charset.bin"			; Charset used
+163+  8452
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\printat.asm
+ 16   8452                  INCLUDE "graphics_basic.asm" ; Rutinas gráficas básicas
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\graphics_basic.asm
+  1+  8452              ; STRINGS PARA IMPRESION
+  2+  8452
+  3+  8452 20 20 20 20  STRING_FILA_VACIA_B: DB "                        ", 0    ; fila vacía (ancho para portada)
+  3+  8456 20 20 20 20
+  3+  845A 20 20 20 20
+  3+  845E 20 20 20 20
+  3+  8462 20 20 20 20
+  3+  8466 20 20 20 20
+  3+  846A 00
+  4+  846B 20 42 69 65  STRING_BIENVENIDA: DB " Bienvenido a Conecta 4 ", 0    ; texto principal de bienvenida
+  4+  846F 6E 76 65 6E
+  4+  8473 69 64 6F 20
+  4+  8477 61 20 43 6F
+  4+  847B 6E 65 63 74
+  4+  847F 61 20 34 20
+  4+  8483 00
+  5+  8484 20 51 75 69  STRING_JUGAR: DB " Quieres jugar? S/N:   ", 0          ; pregunta para iniciar partida
+  5+  8488 65 72 65 73
+  5+  848C 20 6A 75 67
+  5+  8490 61 72 3F 20
+  5+  8494 53 2F 4E 3A
+  5+  8498 20 20 20 00
+  6+  849C 20 20 20 20  STRING_FILA_VACIA_J: DB "                       ", 0   ; otra fila vacía para espaciado
+  6+  84A0 20 20 20 20
+  6+  84A4 20 20 20 20
+  6+  84A8 20 20 20 20
+  6+  84AC 20 20 20 20
+  6+  84B0 20 20 20 00
+  7+  84B4 20 20 20 20  STRING_FILA_VACIA_A: DB "            ", 0           ; fila vacía (alineación en pantalla)
+  7+  84B8 20 20 20 20
+  7+  84BC 20 20 20 20
+  7+  84C0 00
+  8+  84C1 20 20 41 44  STRING_ADIOS: DB "  ADIOS!!!! ", 0                 ; mensaje de despedida
+  8+  84C5 49 4F 53 21
+  8+  84C9 21 21 21 20
+  8+  84CD 00
+  9+  84CE 20 48 41 4E  STRING_EMPATE: DB " HAN EMPATADO ", 0     ; mensaje cuando termina la partida
+  9+  84D2 20 45 4D 50
+  9+  84D6 41 54 41 44
+  9+  84DA 4F 20 00
+ 10+  84DD 20 20 20 20  STRING_FILA_VACIA_E: DB "              ", 0
+ 10+  84E1 20 20 20 20
+ 10+  84E5 20 20 20 20
+ 10+  84E9 20 20 00
+ 11+  84EC 20 51 55 49  STRING_OTRA: DB " QUIEREN JUGAR OTRA VEZ? S/N:   ", 0 ; preguntar por otra partida
+ 11+  84F0 45 52 45 4E
+ 11+  84F4 20 4A 55 47
+ 11+  84F8 41 52 20 4F
+ 11+  84FC 54 52 41 20
+ 11+  8500 56 45 5A 3F
+ 11+  8504 20 53 2F 4E
+ 11+  8508 3A 20 20 20
+ 11+  850C 00
+ 12+  850D 51 3D 49 5A  STRING_CONTROLES_J1: DB "Q=IZQ, W=DER", 0 ; controles del jugador izquierdo (j1)
+ 12+  8511 51 2C 20 57
+ 12+  8515 3D 44 45 52
+ 12+  8519 00
+ 13+  851A 49 3D 49 5A  STRING_CONTROLES_J2: DB "I=IZQ, O=DER", 0 ; controles del jugador derecho (j2)
+ 13+  851E 51 2C 20 4F
+ 13+  8522 3D 44 45 52
+ 13+  8526 00
+ 14+  8527 42 41 4A 41  STRING_BAJAR: DB "BAJAR= / ", 0 ; string para indicar la tecla que usará cada jugador para bajar su ficha
+ 14+  852B 52 3D 20 2F
+ 14+  852F 20 00
+ 15+  8531 45 00        STRING_BJ1: DB "E", 0 ; tecla utilizada para que j1 baje su ficha
+ 16+  8533 50 00        STRING_BJ2: DB "P", 0 ; tecla utilizada para que j2 baje su ficha
+ 17+  8535 20 48 41 20  MENSAJE_VICTORIA: DB " HA GANADO EL JUGADOR ", 0 ; parte genérica del mensaje de victoria
+ 17+  8539 47 41 4E 41
+ 17+  853D 44 4F 20 45
+ 17+  8541 4C 20 4A 55
+ 17+  8545 47 41 44 4F
+ 17+  8549 52 20 00
+ 18+  854C 20 20 20 20  NOMBRE_GANADOR: DB "           ", 0 ; 11 caracteres + 1 byte para el 0 = 12 bytes
+ 18+  8550 20 20 20 20
+ 18+  8554 20 20 20 00
+ 19+  8558 20 20 20 52                  DB "   ROJO    ", 0
+ 19+  855C 4F 4A 4F 20
+ 19+  8560 20 20 20 00
+ 20+  8564 20 20 4D 41                  DB "  MAGENTA  ", 0
+ 20+  8568 47 45 4E 54
+ 20+  856C 41 20 20 00
+ 21+  8570 20 20 20 56                  DB "   VERDE   ", 0
+ 21+  8574 45 52 44 45
+ 21+  8578 20 20 20 00
+ 22+  857C 20 20 43 45                  DB "  CELESTE  ", 0
+ 22+  8580 4C 45 53 54
+ 22+  8584 45 20 20 00
+ 23+  8588 20 41 4D 41                  DB " AMARILLO  ", 0
+ 23+  858C 52 49 4C 4C
+ 23+  8590 4F 20 20 00
+ 24+  8594 20 20 42 4C                  DB "  BLANCO   ", 0
+ 24+  8598 41 4E 43 4F
+ 24+  859C 20 20 20 00
+ 25+  85A0 00 00        CHAR_CARACTER: DB 0, 0                               ; buffer de 1 byte para el caracter pulsado
+ 26+  85A2
+ 27+  85A2              ; PANTALLA DE INICIO
+ 28+  85A2              PANTALLA_BIENVENIDA: INCBIN "connect4screen.SCR" ; Pantalla inicial (portada) del juego
+ 29+  A0A2              PANTALLA_JUEGO: INCBIN "connect4gameScreen.scr" ; Pantalla del tablero en la partida
+ 30+  BBA2
+ 31+  BBA2              ; GB_BIENVENIDA
+ 32+  BBA2              ; RECIBE: Nada
+ 33+  BBA2              ; DEVUELVE: Nada
+ 34+  BBA2              ; USO: Carga y muestra la pantalla de bienvenida del juego. Inicializa la pantalla gráfica y
+ 35+  BBA2              ;      prepara para la interacción inicial (pregunta de jugar S/N).
+ 36+  BBA2              ; NOTAS: Guarda y restaura los registros DE, HL, BC, AF.
+ 37+  BBA2
+ 38+  BBA2              GB_BIENVENIDA:
+ 39+  BBA2                  ; Guardamos registros usados antes de manipular la pantalla
+ 40+  BBA2 D5               PUSH DE
+ 40+  BBA3 E5             PUSH HL
+ 40+  BBA4 C5             PUSH BC
+ 40+  BBA5 F5             PUSH AF
+ 41+  BBA6
+ 42+  BBA6                  ; Copia la imagen BIN a la VRAM/direccion de pantalla
+ 43+  BBA6 11 00 40         LD DE, $4000                 ; dirección destino en memoria de pantalla (ejemplo)
+ 44+  BBA9 21 A2 85         LD HL, PANTALLA_BIENVENIDA  ; dirección fuente (bin incluido)
+ 45+  BBAC 01 00 1B         LD BC, $5B00 - $4000        ; longitud en bytes a copiar
+ 46+  BBAF              BIENVENIDA_BUCLE:
+ 47+  BBAF ED B0            LDIR ; copia BC bytes desde (HL) a (DE) incrementando HL/DE
+ 48+  BBB1
+ 49+  BBB1              ; ; PRINT_BIENVENIDA (subrutina de GB_BIENVENIDA)
+ 50+  BBB1              ; RECIBE: Nada (utiliza los registros como se describe en PRINTAT)
+ 51+  BBB1              ; DEVUELVE: Nada
+ 52+  BBB1              ; USO: Imprime los mensajes de bienvenida y la pregunta de inicio de juego sobre
+ 53+  BBB1              ;      la pantalla de bienvenida ya cargada.
+ 54+  BBB1              ; NOTAS: Utiliza la rutina PRINTAT para imprimir texto. Prepara el atributo BLINK
+ 55+  BBB1              ;        para el cursor de respuesta.
+ 56+  BBB1              PRINT_BIENVENIDA: ; IMPRIME EL MENSAJE DE BIENVENIDA
+ 57+  BBB1 06 01            LD B, 1
+ 58+  BBB3 0E 04            LD C, 4
+ 59+  BBB5 DD 21 52 84      LD IX, STRING_FILA_VACIA_B
+ 60+  BBB9 CD CE 80         CALL PRINTAT
+ 61+  BBBC 06 03            LD B, 3
+ 62+  BBBE DD 21 52 84      LD IX, STRING_FILA_VACIA_B
+ 63+  BBC2 CD CE 80         CALL PRINTAT
+ 64+  BBC5 06 02            LD B, 2
+ 65+  BBC7 3E 02            LD A, COLOR_TEXTO_ROJO         ; atributo de color para la línea central
+ 66+  BBC9 DD 21 6B 84      LD IX, STRING_BIENVENIDA
+ 67+  BBCD CD CE 80         CALL PRINTAT
+ 68+  BBD0
+ 69+  BBD0                  ; Espaciado y pregunta para jugar
+ 70+  BBD0 06 14            LD B, 20
+ 71+  BBD2 0E 09            LD C, 9
+ 72+  BBD4 DD 21 9C 84      LD IX, STRING_FILA_VACIA_J
+ 73+  BBD8 CD CE 80         CALL PRINTAT
+ 74+  BBDB 06 16            LD B, 22
+ 75+  BBDD DD 21 9C 84      LD IX, STRING_FILA_VACIA_J
+ 76+  BBE1 CD CE 80         CALL PRINTAT
+ 77+  BBE4 06 15            LD B, 21
+ 78+  BBE6 3E 06            LD A, COLOR_TEXTO_AMARILLO     ; color para la pregunta
+ 79+  BBE8 DD 21 84 84      LD IX, STRING_JUGAR ; IMPRIME EL MENSAJE PREGUNTANDO SI SE QUIERE JUGAR
+ 80+  BBEC CD CE 80         CALL PRINTAT
+ 81+  BBEF                  ; Preparamos el atributo para el blinker (parpadeo)
+ 82+  BBEF 3E B0            LD A, BLINK + 8*COLOR_TEXTO_AMARILLO ; BLINK combinado con un valor de color
+ 83+  BBF1
+ 84+  BBF1              ; GB_PRUEBA
+ 85+  BBF1              ; RECIBE: A = Atributo de color (con posible BLINK)
+ 86+  BBF1              ; DEVUELVE: Nada
+ 87+  BBF1              ; USO: Pinta un atributo de color específico en una posición fija de la pantalla (fila 21, columna 30).
+ 88+  BBF1              ; NOTAS: Probablemente una rutina de prueba o depuración, no parte del flujo de juego principal.
+ 89+  BBF1              ;        Guarda y restaura los registros DE, HL, BC, AF.
+ 90+  BBF1              GB_PRUEBA: ; Pinta en pantalla el atributo de parpadeo en la posición indicada
+ 91+  BBF1 06 15            LD B, 21
+ 92+  BBF3 0E 1E            LD C, 30
+ 93+  BBF5 21 BE 5A         LD HL, $5800 + 21*NUM_COLS + 30  ; dirección de la celda (fila*NUM_COLS + col) en buffer de pantalla
+ 94+  BBF8 77               LD (HL), A                        ; escribe el atributo (parpadeo) directamente en VRAM
+ 95+  BBF9 F1               POP AF
+ 95+  BBFA C1             POP BC
+ 95+  BBFB E1             POP HL
+ 95+  BBFC D1             POP DE    ; restaura registros y sale
+ 96+  BBFD
+ 97+  BBFD C9               RET
+ 98+  BBFE
+ 99+  BBFE
+100+  BBFE              ; GB_BLINKER_JUGAR
+101+  BBFE              ; RECIBE: A = Atributo de color (con posible BLINK)
+102+  BBFE              ; DEVUELVE: Nada
+103+  BBFE              ; USO: Pinta el atributo de parpadeo en la posición donde el usuario debe introducir 'S' o 'N'.
+104+  BBFE              ; NOTAS: Se utiliza para mostrar visualmente el punto de entrada de la respuesta del usuario.
+105+  BBFE              GB_BLINKER_JUGAR:
+106+  BBFE 06 15            LD B, 21
+107+  BC00 0E 1E            LD C, 30
+108+  BC02 21 BE 5A         LD HL, $5800 + 21*NUM_COLS + 30  ; dirección de la celda (fila*NUM_COLS + col) en buffer de pantalla
+109+  BC05 77               LD (HL), A
+110+  BC06 C9               RET
+111+  BC07
+112+  BC07              ; GB_PRINT_CHAR_SON
+113+  BC07              ; RECIBE:
+114+  BC07              ;   CHAR_CARACTER: Dirección de memoria que contiene el carácter a imprimir.
+115+  BC07              ;   A: Atributo de color para el carácter.
+116+  BC07              ; DEVUELVE: Nada
+117+  BC07              ; USO: Imprime un carácter (normalmente 'S' o 'N') en la posición del blinker en la pantalla
+118+  BC07              ;      de bienvenida/despedida.
+119+  BC07              ; NOTAS: Utiliza PRINTAT y espera que CHAR_CARACTER contenga el byte del carácter.
+120+  BC07              GB_PRINT_CHAR_SON:
+121+  BC07 06 15            LD B, 21
+122+  BC09 0E 1E            LD C, 30
+123+  BC0B DD 21 A0 85      LD IX, CHAR_CARACTER
+124+  BC0F CD CE 80         CALL PRINTAT
+125+  BC12
+126+  BC12 C9               RET
+127+  BC13
+128+  BC13              ; GB_ADIOS
+129+  BC13              ; RECIBE: Nada
+130+  BC13              ; DEVUELVE: Nada
+131+  BC13              ; USO: Muestra la pantalla de despedida del juego. Limpia la pantalla y
+132+  BC13              ;      muestra un mensaje de "ADIOS".
+133+  BC13              ; NOTAS: Internamente llama a PTLLA_NEGRA y PRINT_ADIOS.
+134+  BC13              GB_ADIOS:
+135+  BC13 CD 23 BD         CALL PTLLA_NEGRA    ; limpia la pantalla antes de escribir
+136+  BC16              ; PRINT_ADIOS (subrutina de GB_ADIOS)
+137+  BC16              ; RECIBE: Nada
+138+  BC16              ; DEVUELVE: Nada
+139+  BC16              ; USO: Imprime el mensaje de despedida "ADIOS!!!!" en el centro de la pantalla.
+140+  BC16              ; NOTAS: Utiliza la rutina PRINTAT para imprimir texto.
+141+  BC16              PRINT_ADIOS:
+142+  BC16 06 0A            LD B, 10
+143+  BC18 0E 0A            LD C, 10
+144+  BC1A 3E 10            LD A, 8*COLOR_TEXTO_ROJO    ; atributo/color para el texto de adiós
+145+  BC1C DD 21 B4 84      LD IX, STRING_FILA_VACIA_A
+146+  BC20 CD CE 80         CALL PRINTAT
+147+  BC23 06 0C            LD B, 12
+148+  BC25 3E 10            LD A, 8*COLOR_TEXTO_ROJO
+149+  BC27 DD 21 B4 84      LD IX, STRING_FILA_VACIA_A
+150+  BC2B CD CE 80         CALL PRINTAT
+151+  BC2E 06 0B            LD B, 11
+152+  BC30 3E 10            LD A, 8*COLOR_TEXTO_ROJO
+153+  BC32 DD 21 C1 84      LD IX, STRING_ADIOS
+154+  BC36 CD CE 80         CALL PRINTAT
+155+  BC39
+156+  BC39 C9               RET
+157+  BC3A
+158+  BC3A              ; GB_FIN_NEXT
+159+  BC3A              ; RECIBE: Nada
+160+  BC3A              ; DEVUELVE: Nada
+161+  BC3A              ; USO: Gestiona la pantalla de fin de partida, mostrando el ganador y preguntando
+162+  BC3A              ;      al usuario si desea jugar otra vez.
+163+  BC3A              ; NOTAS: Guarda y restaura los registros DE, HL, BC, AF. Internamente llama a PRINT_GANADOR.
+164+  BC3A              GB_FIN_NEXT:
+165+  BC3A D5               PUSH DE
+165+  BC3B E5             PUSH HL
+165+  BC3C C5             PUSH BC
+165+  BC3D F5             PUSH AF
+166+  BC3E CD F2 BC         CALL PRINT_GANADOR
+167+  BC41 F1               POP AF
+167+  BC42 C1             POP BC
+167+  BC43 E1             POP HL
+167+  BC44 D1             POP DE
+168+  BC45 C9               RET
+169+  BC46
+170+  BC46              ; GB_EMPATE
+171+  BC46              ; RECIBE: Nada
+172+  BC46              ; DEVUELVE: Nada
+173+  BC46              ; USO: Muestra el mensaje de que la partida ha terminado en empate.
+174+  BC46              ; NOTAS: Guarda y restaura los registros DE, HL, BC, AF. Limpia la pantalla (PTLLA_NEGRA)
+175+  BC46              ;        e imprime el mensaje de empate, luego pregunta por otra partida (PRINT_OTRA).
+176+  BC46              GB_EMPATE:
+177+  BC46 D5               PUSH DE
+177+  BC47 E5             PUSH HL
+177+  BC48 C5             PUSH BC
+177+  BC49 F5             PUSH AF
+178+  BC4A CD 23 BD         CALL PTLLA_NEGRA
+179+  BC4D 06 0B            LD B, 11
+180+  BC4F 0E 08            LD C, 8
+181+  BC51 3E 10            LD A, 8*COLOR_TEXTO_ROJO
+182+  BC53 DD 21 DD 84      LD IX, STRING_FILA_VACIA_E
+183+  BC57 CD CE 80         CALL PRINTAT
+184+  BC5A 06 0D            LD B, 13
+185+  BC5C 0E 08            LD C, 8
+186+  BC5E 3E 10            LD A, 8*COLOR_TEXTO_ROJO
+187+  BC60 DD 21 DD 84      LD IX, STRING_FILA_VACIA_E
+188+  BC64 CD CE 80         CALL PRINTAT
+189+  BC67 06 0C            LD B, 12
+190+  BC69 0E 08            LD C, 8
+191+  BC6B 3E 10            LD A, 8*COLOR_TEXTO_ROJO
+192+  BC6D DD 21 CE 84      LD IX, STRING_EMPATE
+193+  BC71 CD CE 80         CALL PRINTAT
+194+  BC74 F1               POP AF
+194+  BC75 C1             POP BC
+194+  BC76 E1             POP HL
+194+  BC77 D1             POP DE
+195+  BC78 CD 89 BC         CALL PRINT_OTRA
+196+  BC7B C9               RET
+197+  BC7C
+198+  BC7C              ; PRINT_FIN (no utilizada directamente en el flujo actual)
+199+  BC7C              ; RECIBE: Nada
+200+  BC7C              ; DEVUELVE: Nada
+201+  BC7C              ; USO: Imprime un mensaje de "HAN EMPATADO" en una posición fija.
+202+  BC7C              ; NOTAS: Parece ser una rutina remanente o de prueba que no se llama directamente
+203+  BC7C              ;        en el flujo actual del juego.
+204+  BC7C              PRINT_FIN:
+205+  BC7C 06 0F            LD B, 15
+206+  BC7E 0E 03            LD C, 3
+207+  BC80 3E 10            LD A, 8*COLOR_TEXTO_ROJO
+208+  BC82 DD 21 CE 84      LD IX, STRING_EMPATE
+209+  BC86 CD CE 80         CALL PRINTAT
+210+  BC89
+211+  BC89              ; Impresion del mensaje ofreciendo jugar otra partida
+212+  BC89              ; PRINT_OTRA
+213+  BC89              ; RECIBE: Nada
+214+  BC89              ; DEVUELVE: Nada
+215+  BC89              ; USO: Imprime la pregunta "QUIEREN JUGAR OTRA VEZ? S/N:" en la parte inferior de la pantalla
+216+  BC89              ;      y activa un blinker para la respuesta.
+217+  BC89              ; NOTAS: Llama a GB_BLINKER_JUGAR para mostrar el cursor parpadeante.
+218+  BC89              PRINT_OTRA:
+219+  BC89 06 15            LD B, 21
+220+  BC8B 0E 00            LD C, 0
+221+  BC8D 3E 10            LD A, 8*COLOR_TEXTO_ROJO
+222+  BC8F DD 21 EC 84      LD IX, STRING_OTRA
+223+  BC93 CD CE 80         CALL PRINTAT
+224+  BC96 3E 90            LD A, BLINK + 8*COLOR_TEXTO_ROJO
+225+  BC98 CD FE BB         CALL GB_BLINKER_JUGAR
+226+  BC9B C9               RET
+227+  BC9C
+228+  BC9C              ; GB_PTLLA_INICIO_DE_JUEGO
+229+  BC9C              ; RECIBE: Nada
+230+  BC9C              ; DEVUELVE: Nada
+231+  BC9C              ; USO: Carga y muestra la pantalla inicial del tablero de juego (cuadrícula 6x7).
+232+  BC9C              ; NOTAS: Limpia la pantalla (PTLLA_NEGRA) y copia la imagen PANTALLA_JUEGO a la VRAM.
+233+  BC9C              ;        Guarda y restaura los registros DE, HL, BC, AF.
+234+  BC9C              GB_PTLLA_INICIO_DE_JUEGO:
+235+  BC9C                  ; Inicializa la pantalla del juego (limpia y carga la plantilla de juego)
+236+  BC9C CD 23 BD         CALL PTLLA_NEGRA
+237+  BC9F                  ; Guardamos registros usados antes de manipular la pantalla
+238+  BC9F D5               PUSH DE
+238+  BCA0 E5             PUSH HL
+238+  BCA1 C5             PUSH BC
+238+  BCA2 F5             PUSH AF
+239+  BCA3
+240+  BCA3                  ; Copia la imagen BIN a la VRAM/direccion de pantalla
+241+  BCA3 11 00 40         LD DE, $4000                 ; dirección destino en memoria de pantalla (ejemplo)
+242+  BCA6 21 A2 A0         LD HL, PANTALLA_JUEGO  ; dirección fuente (bin incluido)
+243+  BCA9 01 00 1B         LD BC, $5B00 - $4000        ; longitud en bytes a copiar
+244+  BCAC              PTLLA_JUEGO_BUCLE:
+245+  BCAC ED B0            LDIR ; copia BC bytes desde (HL) a (DE) incrementando HL/DE
+246+  BCAE
+247+  BCAE F1               POP AF
+247+  BCAF C1             POP BC
+247+  BCB0 E1             POP HL
+247+  BCB1 D1             POP DE
+248+  BCB2
+249+  BCB2              ; Rutina que imprime los controles para cada jugador, en su respectivo color
+250+  BCB2              ; PRINT_CONTROLES
+251+  BCB2              ; RECIBE: Nada
+252+  BCB2              ; DEVUELVE: Nada
+253+  BCB2              ; USO: Imprime los controles de movimiento y acción para ambos jugadores en sus
+254+  BCB2              ;      respectivos colores en la pantalla de juego.
+255+  BCB2              ; NOTAS: Utiliza PRINTAT para posicionar y colorear el texto.
+256+  BCB2              PRINT_CONTROLES:
+257+  BCB2 06 00            LD B, 0
+258+  BCB4 0E 01            LD C, 1
+259+  BCB6 3E 05            LD A, COLOR_JUGADOR1    ; atributo/color para el texto de adiós
+260+  BCB8 DD 21 0D 85      LD IX, STRING_CONTROLES_J1
+261+  BCBC CD CE 80         CALL PRINTAT
+262+  BCBF 0E 14            LD C, 20
+263+  BCC1 3E 03            LD A, COLOR_JUGADOR2
+264+  BCC3 DD 21 1A 85      LD IX, STRING_CONTROLES_J2
+265+  BCC7 CD CE 80         CALL PRINTAT
+266+  BCCA 06 17            LD B, 23
+267+  BCCC 0E 0A            LD C, 10
+268+  BCCE 3E 07            LD A, COLOR_BLANCO
+269+  BCD0 DD 21 27 85      LD IX, STRING_BAJAR
+270+  BCD4 CD CE 80         CALL PRINTAT
+271+  BCD7 06 17            LD B, 23
+272+  BCD9 0E 10            LD C, 16
+273+  BCDB 3E 05            LD A, COLOR_JUGADOR1
+274+  BCDD DD 21 31 85      LD IX, STRING_BJ1
+275+  BCE1 CD CE 80         CALL PRINTAT
+276+  BCE4 06 17            LD B, 23
+277+  BCE6 0E 12            LD C, 18
+278+  BCE8 3E 03            LD A, COLOR_JUGADOR2
+279+  BCEA DD 21 33 85      LD IX, STRING_BJ2
+280+  BCEE CD CE 80         CALL PRINTAT
+281+  BCF1 C9               RET
+282+  BCF2
+283+  BCF2              ; Impresion del ganador, incluye mensaje general de victoria + el nombre del jugador ganador en su color.
+284+  BCF2              ; PRINT_GANADOR
+285+  BCF2              ; RECIBE:
+286+  BCF2              ;   GANADOR: Contiene el color del jugador que ha ganado (para imprimir su nombre y color).
+287+  BCF2              ; DEVUELVE: Nada
+288+  BCF2              ; USO: Imprime un mensaje de victoria junto con el nombre y color del jugador ganador.
+289+  BCF2              ; NOTAS: Llama a GB_PRINT_FONDO_GANADOR para el fondo y PRINT_OTRA para preguntar
+290+  BCF2              ;        si se desea jugar de nuevo.
+291+  BCF2              PRINT_GANADOR:
+292+  BCF2 CD 39 BD         CALL GB_PRINT_FONDO_GANADOR
+293+  BCF5 06 0B            LD B, 11
+294+  BCF7 0E 04            LD C, 4
+295+  BCF9 3E 07            LD A, COLOR_BLANCO    ; atributo/color para el texto de adiós
+296+  BCFB DD 21 35 85      LD IX, MENSAJE_VICTORIA
+297+  BCFF CD CE 80         CALL PRINTAT
+298+  BD02 06 0C            LD B, 12    ; Fila donde saldra el nombre
+299+  BD04 0E 0A            LD C, 10    ; Columna
+300+  BD06 C5               PUSH BC ; Guardamos coordenadas
+301+  BD07 DD 21 4C 85      LD IX, NOMBRE_GANADOR
+302+  BD0B 3A 0E 80         LD A, (GANADOR)
+302+  BD0E F5             PUSH AF    ; Guardamos color
+303+  BD0F 47               LD B, A
+303+  BD10 05             DEC B
+304+  BD11 28 07            JR Z, IMPRIMIR_GANADOR
+305+  BD13 11 0C 00         LD DE, 12   ; Longitud 11 letras + 1 cero
+306+  BD16              CONSEGUIR_GANADOR:
+307+  BD16 DD 19            ADD IX, DE
+308+  BD18 10 FC            DJNZ CONSEGUIR_GANADOR
+309+  BD1A              IMPRIMIR_GANADOR:
+310+  BD1A F1               POP AF
+310+  BD1B C1             POP BC  ; Recuperamos color y coordenadas
+311+  BD1C CD CE 80         CALL PRINTAT
+312+  BD1F CD 89 BC         CALL PRINT_OTRA ; Imprime el mensaje ofreciendo jugar otra partida
+313+  BD22 C9               RET
+314+  BD23
+315+  BD23              ; PTLLA_NEGRA
+316+  BD23              ; RECIBE: Nada
+317+  BD23              ; DEVUELVE: Nada
+318+  BD23              ; USO: Limpia completamente la pantalla gráfica y la pantalla de atributos, dejándolas en negro.
+319+  BD23              ; NOTAS: Copia ceros a toda la región de memoria de pantalla ($4000-$5AFF) y atributos ($5800-$5BFF).
+320+  BD23              ;        Guarda y restaura los registros BC, DE, HL, AF.
+321+  BD23              PTLLA_NEGRA:
+322+  BD23                  ; Llena la pantalla con ceros (pantalla en negro)
+323+  BD23 C5               PUSH BC
+323+  BD24 D5             PUSH DE
+323+  BD25 E5             PUSH HL
+323+  BD26 F5             PUSH AF
+324+  BD27
+325+  BD27 21 00 58         LD   HL,$5800
+326+  BD2A 11 01 58         LD   DE,$5801
+327+  BD2D 36 00            LD   (HL),0
+328+  BD2F 01 FF 02         LD   BC,768-1
+329+  BD32 ED B0            LDIR    ; copia 768 bytes-1 para limpiar buffer de pantalla
+330+  BD34
+331+  BD34 F1               POP AF
+331+  BD35 E1             POP HL
+331+  BD36 D1             POP DE
+331+  BD37 C1             POP BC
+332+  BD38 C9               RET
+333+  BD39
+334+  BD39              ; GB_PRINT_FONDO_GANADOR
+335+  BD39              ; RECIBE:
+336+  BD39              ;   COLOR_NEGRO_FONDO_GANADOR: Color de fondo a utilizar para la pantalla del ganador.
+337+  BD39              ; DEVUELVE: Nada
+338+  BD39              ; USO: Rellena la pantalla de atributos con el color de fondo especificado para la pantalla del ganador.
+339+  BD39              ; NOTAS: Utilizado como parte de la presentación del resultado de la partida.
+340+  BD39              ;        Guarda y restaura los registros HL, BC, AF.
+341+  BD39              GB_PRINT_FONDO_GANADOR:
+342+  BD39 E5               PUSH HL
+342+  BD3A C5             PUSH BC
+342+  BD3B F5             PUSH AF
+343+  BD3C 21 00 58         LD HL, $5800
+344+  BD3F 06 00            LD B, COLOR_NEGRO_FONDO_GANADOR
+345+  BD41              BUCLE_PTLLA:
+346+  BD41 70               LD (HL), B
+347+  BD42 23               INC HL
+348+  BD43 7C               LD A, H
+349+  BD44 FE 5B            CP $5B
+350+  BD46 20 F9            JR NZ, BUCLE_PTLLA
+351+  BD48 F1               POP AF
+351+  BD49 C1             POP BC
+351+  BD4A E1             POP HL
+352+  BD4B C9               RET
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\graphics_basic.asm
+ 17   BD4C                  INCLUDE "graphics_core.asm"  ; Rutinas gráficas avanzadas
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\graphics_core.asm
+  1+  BD4C              ; GC_COLOR_JUGADOR_ACTUAL
+  2+  BD4C              ; RECIBE:
+  3+  BD4C              ;   JUGADOR_ACTUAL: Contiene el número del jugador actual (1 o 2).
+  4+  BD4C              ;   COLOR_JUGADOR_ACTUAL: Contiene el color del jugador actual.
+  5+  BD4C              ; DEVUELVE: Nada
+  6+  BD4C              ; USO: Muestra la ficha del jugador actual en la parte superior del tablero.
+  7+  BD4C              ;      La ficha parpadea para indicar que es el turno de ese jugador.
+  8+  BD4C              ; NOTAS: Internamente llama a SET_HL_J2 para posicionar la ficha del jugador 2.
+  9+  BD4C              ;        Llama a GC_COLOR_CIRCLE para dibujar la ficha.
+ 10+  BD4C              GC_COLOR_JUGADOR_ACTUAL:
+ 11+  BD4C 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+ 12+  BD4F 21 00 00         LD HL, $00
+ 13+  BD52 FE 02            CP 2
+ 13+  BD54 CC 60 BD       CALL Z, SET_HL_J2
+ 14+  BD57 3A 0D 80         LD A, (COLOR_JUGADOR_ACTUAL)
+ 15+  BD5A C6 80            ADD BLINK
+ 16+  BD5C CD 64 BD         CALL GC_COLOR_CIRCLE
+ 17+  BD5F C9               RET
+ 18+  BD60              ; SET_HL_J2 (subrutina de GC_COLOR_JUGADOR_ACTUAL)
+ 19+  BD60              ; RECIBE: Nada
+ 20+  BD60              ; DEVUELVE:
+ 21+  BD60              ;   HL: Contiene el valor $06.
+ 22+  BD60              ; USO: Establece la columna inicial (6) para el jugador 2.
+ 23+  BD60              ; NOTAS: Es una subrutina interna de GC_COLOR_JUGADOR_ACTUAL.
+ 24+  BD60              SET_HL_J2:
+ 25+  BD60 21 06 00         LD HL, $06
+ 26+  BD63 C9               RET
+ 27+  BD64
+ 28+  BD64              ; GC_COLOR_CIRCLE
+ 29+  BD64              ; RECIBE:
+ 30+  BD64              ;   H: Fila del tablero (0-5)
+ 31+  BD64              ;   L: Columna del tablero (0-6)
+ 32+  BD64              ;   A: Color de la ficha
+ 33+  BD64              ; DEVUELVE: Nada
+ 34+  BD64              ; USO: Dibuja un círculo del color especificado en la posición del tablero indicada por H y L.
+ 35+  BD64              ; NOTAS: Guarda y restaura los registros HL, AF, BC, DE.
+ 36+  BD64              ;        Llama a LC_SLOT_POINTER para convertir las coordenadas del tablero a una dirección de memoria.
+ 37+  BD64              GC_COLOR_CIRCLE:
+ 38+  BD64 E5               PUSH HL
+ 38+  BD65 F5             PUSH AF
+ 38+  BD66 C5             PUSH BC
+ 38+  BD67 D5             PUSH DE
+ 39+  BD68 CD A5 BF         CALL LC_SLOT_POINTER ; HL = DIRECCION DE VIDEORAM DEL PAR FILA COLUMNA
+ 40+  BD6B 01 1E 00         LD BC, $1E
+ 41+  BD6E 57               LD D, A
+ 42+  BD6F 3E 78            LD A, %01111000
+ 42+  BD71 A6             AND (HL)
+ 42+  BD72 82             ADD A, D
+ 43+  BD73 77               LD (HL), A
+ 43+  BD74 23             INC HL
+ 43+  BD75 77             LD (HL), A
+ 43+  BD76 23             INC HL
+ 43+  BD77 77             LD (HL), A
+ 43+  BD78 09             ADD HL, BC
+ 44+  BD79 77               LD (HL), A
+ 44+  BD7A 23             INC HL
+ 44+  BD7B 77             LD (HL), A
+ 44+  BD7C 23             INC HL
+ 44+  BD7D 77             LD (HL), A
+ 44+  BD7E 09             ADD HL, BC
+ 45+  BD7F 77               LD (HL), A
+ 45+  BD80 23             INC HL
+ 45+  BD81 77             LD (HL), A
+ 45+  BD82 23             INC HL
+ 45+  BD83 77             LD (HL), A
+ 45+  BD84 09             ADD HL, BC ; EL CIRCULO HA SIDO COLOREADO POR COMPLETO
+ 46+  BD85 D1               POP DE
+ 46+  BD86 C1             POP BC
+ 46+  BD87 F1             POP AF
+ 46+  BD88 E1             POP HL
+ 47+  BD89
+ 48+  BD89 C9               RET
+ 49+  BD8A
+ 50+  BD8A              ; GC_LEFT
+ 51+  BD8A              ; RECIBE:
+ 52+  BD8A              ;   H: Fila actual de la ficha
+ 53+  BD8A              ;   L: Columna actual de la ficha
+ 54+  BD8A              ; DEVUELVE: Nada
+ 55+  BD8A              ; USO: Mueve la ficha del jugador actual una posición a la izquierda en la fila superior del tablero.
+ 56+  BD8A              ; NOTAS: Borra la ficha de la posición actual, decrementa la columna y la vuelve a dibujar.
+ 57+  BD8A              ;        Guarda y restaura el registro AF.
+ 58+  BD8A              GC_LEFT:
+ 59+  BD8A F5               PUSH AF
+ 60+  BD8B 3E 00            LD A, NEGRO
+ 61+  BD8D CD 64 BD         CALL GC_COLOR_CIRCLE
+ 62+  BD90 2D               DEC L; HL VALE FILA,COLUMNA+1
+ 63+  BD91 3A 0D 80         LD A, (COLOR_JUGADOR_ACTUAL)
+ 64+  BD94 C6 80            ADD BLINK
+ 65+  BD96 CD 64 BD         CALL GC_COLOR_CIRCLE ; HL VALE FILA, COLUMNA + 1 AL FINALIZAR (RESPECTO A VALOR ORIGINAL)
+ 66+  BD99 F1               POP AF
+ 67+  BD9A
+ 68+  BD9A C9               RET
+ 69+  BD9B
+ 70+  BD9B              ; GC_RIGHT
+ 71+  BD9B              ; RECIBE:
+ 72+  BD9B              ;   H: Fila actual de la ficha
+ 73+  BD9B              ;   L: Columna actual de la ficha
+ 74+  BD9B              ; DEVUELVE: Nada
+ 75+  BD9B              ; USO: Mueve la ficha del jugador actual una posición a la derecha en la fila superior del tablero.
+ 76+  BD9B              ; NOTAS: Borra la ficha de la posición actual, incrementa la columna y la vuelve a dibujar.
+ 77+  BD9B              ;        Guarda y restaura el registro AF.
+ 78+  BD9B              GC_RIGHT:
+ 79+  BD9B F5               PUSH AF
+ 80+  BD9C 3E 00            LD A, NEGRO
+ 81+  BD9E CD 64 BD         CALL GC_COLOR_CIRCLE
+ 82+  BDA1 2C               INC L; HL VALE FILA,COLUMNA+1
+ 83+  BDA2 3A 0D 80         LD A, (COLOR_JUGADOR_ACTUAL)
+ 84+  BDA5 C6 80            ADD BLINK
+ 85+  BDA7 CD 64 BD         CALL GC_COLOR_CIRCLE ; HL VALE FILA, COLUMNA + 1 AL FINALIZAR (RESPECTO A VALOR ORIGINAL)
+ 86+  BDAA F1               POP AF
+ 87+  BDAB
+ 88+  BDAB C9               RET
+ 89+  BDAC
+ 90+  BDAC              ; GC_ENTER
+ 91+  BDAC              ; RECIBE:
+ 92+  BDAC              ;   H: Fila inicial de la ficha
+ 93+  BDAC              ;   L: Columna actual de la ficha
+ 94+  BDAC              ; DEVUELVE: Nada
+ 95+  BDAC              ; USO: Simula la caída de una ficha en la columna seleccionada, actualizando la pantalla
+ 96+  BDAC              ;      y la memoria del tablero.
+ 97+  BDAC              ; NOTAS: Guarda y restaura los registros AF, BC, DE. Internamente llama a
+ 98+  BDAC              ;        SOLTAR_FICHA_BUCLE y FICHA_LANDED.
+ 99+  BDAC              GC_ENTER:
+100+  BDAC F5               PUSH AF
+101+  BDAD C5               PUSH BC
+102+  BDAE D5               PUSH DE
+103+  BDAF
+104+  BDAF              ; SOLTAR_FICHA_BUCLE (subrutina de GC_ENTER)
+105+  BDAF              ; RECIBE:
+106+  BDAF              ;   H: Fila actual de la ficha
+107+  BDAF              ;   L: Columna actual de la ficha
+108+  BDAF              ; DEVUELVE: Nada
+109+  BDAF              ; USO: Anima la caída de la ficha, borrando la ficha de su posición actual y
+110+  BDAF              ;      dibujándola en la fila inferior.
+111+  BDAF              ; NOTAS: Se repite hasta que la ficha encuentra una ficha existente o el fondo del tablero.
+112+  BDAF              SOLTAR_FICHA_BUCLE:
+113+  BDAF                  ; Borrar círculo actual
+114+  BDAF 3E 00            LD A, NEGRO
+115+  BDB1 CD 64 BD         CALL GC_COLOR_CIRCLE
+116+  BDB4                  ; Pintarlo una fila más abajo
+117+  BDB4 24               INC H
+118+  BDB5 3A 0D 80         LD A, (COLOR_JUGADOR_ACTUAL)
+119+  BDB8 CD 64 BD         CALL GC_COLOR_CIRCLE
+120+  BDBB                  ; Esperar
+121+  BDBB CD 53 C0         CALL U_ESPERAR
+122+  BDBE
+123+  BDBE                  ; Comprobar si se puede volver a pintar
+124+  BDBE CD 42 C0         CALL U_CALC_TABLERO_POS      ; Devuelve IX en la posición (H,L) fila, columna actual.
+125+  BDC1                  ; Comprobar si la posición de abajo está libre
+126+  BDC1 DD 7E 00         LD A, (IX)
+127+  BDC4 B7               OR A
+128+  BDC5 20 02            JR NZ, FICHA_LANDED ; Si no es cero, la posición está ocupada y se tiene que bajar la ficha
+129+  BDC7 18 E6            JR SOLTAR_FICHA_BUCLE   ; Si es cero, se sigue bajando la ficha
+130+  BDC9
+131+  BDC9              ; FICHA_LANDED (subrutina de GC_ENTER)
+132+  BDC9              ; RECIBE:
+133+  BDC9              ;   H: Fila final de la ficha
+134+  BDC9              ;   L: Columna final de la ficha
+135+  BDC9              ; DEVUELVE: Nada
+136+  BDC9              ; USO: Actualiza la memoria del tablero (TABLERO_ACTUAL) con la nueva posición de la ficha.
+137+  BDC9              ; NOTAS: Se llama cuando la ficha ha terminado de caer.
+138+  BDC9              FICHA_LANDED:
+139+  BDC9                  ; Calculate correct TABLERO_ACTUAL position and save piece
+140+  BDC9 25               DEC H
+141+  BDCA CD 42 C0         CALL U_CALC_TABLERO_POS      ; IX apunta a la posición actual en memoria
+142+  BDCD 3A 0C 80         LD A, (JUGADOR_ACTUAL) ; 1 o 2, según el turno.
+143+  BDD0 DD 77 00         LD (IX), A ; Guarda que ese espacio está ocupado por el jugador que ha tirado
+144+  BDD3
+145+  BDD3 D1               POP DE
+145+  BDD4 C1             POP BC
+145+  BDD5 F1            POP AF
+146+  BDD6 C9               RET
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\graphics_core.asm
+ 18   BDD7                  INCLUDE "logic_flow.asm"     ; Flujo principal del juego
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\logic_flow.asm
+  1+  BDD7              ; logic_flow.asm - Rutinas de control de flujo principal del juego
+  2+  BDD7
+  3+  BDD7              ; LF_INICIALIZACION
+  4+  BDD7              ; RECIBE: Nada
+  5+  BDD7              ; DEVUELVE: Nada
+  6+  BDD7              ; USO: Inicializa el estado del juego para una nueva partida.
+  7+  BDD7              ; NOTAS: Guarda y restaura el registro AF. Llama a LF_BOARD_RESET para limpiar el tablero.
+  8+  BDD7              LF_INICIALIZACION:
+  9+  BDD7 F5               PUSH AF
+ 10+  BDD8 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+ 11+  BDDB 57               LD D, A
+ 12+  BDDC F1               POP AF
+ 13+  BDDD CD 07 BE         CALL LF_BOARD_RESET
+ 14+  BDE0 C9               RET
+ 15+  BDE1
+ 16+  BDE1              ; LF_SWITCH_JUGADOR
+ 17+  BDE1              ; RECIBE: Nada (lee de JUGADOR_ACTUAL)
+ 18+  BDE1              ; DEVUELVE: Nada (actualiza JUGADOR_ACTUAL y COLOR_JUGADOR_ACTUAL)
+ 19+  BDE1              ; USO: Cambia el turno del jugador actual.
+ 20+  BDE1              ; NOTAS: Si el jugador actual es 1, cambia a 2, y viceversa.
+ 21+  BDE1              LF_SWITCH_JUGADOR:
+ 22+  BDE1 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+ 23+  BDE4 FE 02            CP JUGADOR2
+ 24+  BDE6 28 04            JR Z, SET_P1         ; si era PLAYER2, pasa a PLAYER1
+ 25+  BDE8 FE 01            CP JUGADOR1
+ 26+  BDEA 28 0E            JR Z, SET_P2         ; si era PLAYER1, pasa a PLAYER2
+ 27+  BDEC              SET_P1:
+ 28+  BDEC F5               PUSH AF
+ 29+  BDED 3E 01            LD A, JUGADOR1
+ 30+  BDEF 32 0C 80         LD (JUGADOR_ACTUAL), A
+ 31+  BDF2 3E 05            LD A, COLOR_JUGADOR1
+ 32+  BDF4 32 0D 80         LD (COLOR_JUGADOR_ACTUAL), A
+ 33+  BDF7 F1               POP AF
+ 34+  BDF8 18 0C            JR SALIDA
+ 35+  BDFA              SET_P2:
+ 36+  BDFA F5               PUSH AF
+ 37+  BDFB 3E 02            LD A, JUGADOR2
+ 38+  BDFD 32 0C 80         LD (JUGADOR_ACTUAL), A
+ 39+  BE00 3E 03            LD A, COLOR_JUGADOR2
+ 40+  BE02 32 0D 80         LD (COLOR_JUGADOR_ACTUAL), A
+ 41+  BE05 F1               POP AF
+ 42+  BE06              SALIDA:
+ 43+  BE06 C9               RET
+ 44+  BE07
+ 45+  BE07              ; LF_BOARD_RESET
+ 46+  BE07              ; RECIBE: Nada
+ 47+  BE07              ; DEVUELVE: Nada
+ 48+  BE07              ; USO: Resetea todas las variables de estado del tablero a sus valores iniciales.
+ 49+  BE07              ; NOTAS: Pone a cero los contadores de victoria (LEFT_COUNTER, RIGHT_COUNTER),
+ 50+  BE07              ;        la variable de ganador (GANADOR) y todo el array TABLERO_ACTUAL.
+ 51+  BE07              LF_BOARD_RESET:
+ 52+  BE07 AF               XOR A                   ; A = 0
+ 53+  BE08 32 0F 80         LD (LEFT_COUNTER), A    ; Reseteamos contador izquierdo
+ 54+  BE0B 32 10 80         LD (RIGHT_COUNTER), A   ; Reseteamos contador derecho
+ 55+  BE0E 32 0E 80         LD (GANADOR), A         ; Borramos el ganador anterior
+ 56+  BE11
+ 57+  BE11 06 07            LD B, 7
+ 58+  BE13 DD 21 19 80      LD IX, TABLERO_ACTUAL
+ 59+  BE17 AF               XOR A
+ 60+  BE18              BR_BUCLE_EXTERNO:
+ 61+  BE18 C5               PUSH BC
+ 62+  BE19 06 06            LD B, 6
+ 63+  BE1B              BR_BUCLE_INTERNO:
+ 64+  BE1B DD 77 00         LD (IX), A
+ 65+  BE1E DD 23            INC IX
+ 66+  BE20 10 F9            DJNZ BR_BUCLE_INTERNO
+ 67+  BE22 C1               POP BC
+ 68+  BE23 DD 23            INC IX
+ 69+  BE25 10 F1            DJNZ BR_BUCLE_EXTERNO
+ 70+  BE27 C9               RET
+ 71+  BE28
+ 72+  BE28              ; LF_JUGADA_DESPLAZAMIENTO
+ 73+  BE28              ; RECIBE:
+ 74+  BE28              ;   A: Carácter de la tecla pulsada ('Q', 'W', 'I', 'O').
+ 75+  BE28              ; DEVUELVE:
+ 76+  BE28              ;   A = $FF
+ 77+  BE28              ; USO: Llama a las rutinas de desplazamiento gráfico (GC_LEFT, GC_RIGHT) según la tecla pulsada.
+ 78+  BE28              ; NOTAS: Se utiliza para mover la ficha del jugador en la fila superior del tablero.
+ 79+  BE28              LF_JUGADA_DESPLAZAMIENTO:
+ 80+  BE28 FE 57            CP 'W'
+ 80+  BE2A CC 9B BD       CALL Z, GC_RIGHT              ; Desplaza ficha a la derecha
+ 81+  BE2D FE 4F            CP 'O'
+ 81+  BE2F CC 9B BD       CALL Z, GC_RIGHT              ; Desplaza ficha a la derecha
+ 82+  BE32 FE 51            CP 'Q'
+ 82+  BE34 CC 8A BD       CALL Z, GC_LEFT               ; Desplaza ficha a la izquierda
+ 83+  BE37 FE 49            CP 'I'
+ 83+  BE39 CC 8A BD       CALL Z, GC_LEFT               ; Desplaza ficha a la izquierda
+ 84+  BE3C 3E FF            LD A, $FF
+ 85+  BE3E C9               RET
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\logic_flow.asm
+ 19   BE3F                  INCLUDE "logic_checks.asm"   ; Comprobaciones de victoria y jugadas
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\logic_checks.asm
+  1+  BE3F              ; Lógica de comprobaciones del juego (Conecta 4)
+  2+  BE3F              ; Constantes y configuración:
+  3+  BE3F              ULTIMA_FICHA_COLUMNA EQU $C001 ; Byte (0-6) con la columna de la última ficha jugada
+  4+  BE3F              ULTIMA_FICHA_FILA EQU $C002    ; Byte (0-5) con la fila de la última ficha jugada
+  5+  BE3F              TABLERO_ANCHO EQU 7
+  6+  BE3F              TABLERO_ALTO EQU 6
+  7+  BE3F              ESTADO_TABLERO EQU $D000      ; dirección base en memoria donde se almacena el tablero (fila-major)
+  8+  BE3F              ; Nota: se espera que otras rutinas escriban la columna/fila en las direcciones ULTIMA_FICHA_* antes de llamar
+  9+  BE3F
+ 10+  BE3F              ; LC_COMPROBAR_RESULTADO
+ 11+  BE3F              ; RECIBE: Nada (asume que la última jugada ha actualizado las variables de estado)
+ 12+  BE3F              ; DEVUELVE:
+ 13+  BE3F              ;   A = 0 si hay un ganador.
+ 14+  BE3F              ;   A = 32 si el tablero está lleno (empate).
+ 15+  BE3F              ;   A = 128 si el juego debe continuar (no hay ganador ni empate).
+ 16+  BE3F              ; USO: Determina el estado actual del juego (ganador, empate o continuar) después de una jugada.
+ 17+  BE3F              ; NOTAS: Llama a LC_COMPROBAR_VICTORIA_JUGADOR y LC_COMPROBAR_TABLERO_LLENO.
+ 18+  BE3F              LC_COMPROBAR_RESULTADO:
+ 19+  BE3F CD 64 BE         CALL LC_COMPROBAR_VICTORIA_JUGADOR
+ 20+  BE42 FE 00            CP 0
+ 20+  BE44 C8             RET Z ; RET SI ALGUIEN GANÓ, A = 0
+ 21+  BE45 CD 4F BE         CALL LC_COMPROBAR_TABLERO_LLENO
+ 22+  BE48 FE 20            CP 32
+ 22+  BE4A C8             RET Z ; RET SI NADIE GANÓ Y SE LLENÓ EL TABLERO, A = 32
+ 23+  BE4B 3E 80            LD A, 128
+ 23+  BE4D B7             OR A ; OR A PARA MODIFICAR LOS FLAGS
+ 24+  BE4E C9               RET ; RET SI NADIE GANÓ Y NO SE LLENÓ EL TABLERO, A = 128
+ 25+  BE4F
+ 26+  BE4F              ; LC_COMPROBAR_TABLERO_LLENO
+ 27+  BE4F              ; RECIBE: Nada (examina el contenido de TABLERO_ACTUAL)
+ 28+  BE4F              ; DEVUELVE:
+ 29+  BE4F              ;   A = 0 si encuentra un hueco vacío (no hay empate).
+ 30+  BE4F              ;   A = 32 si el tablero está completamente lleno (empate).
+ 31+  BE4F              ; USO: Verifica si todas las columnas del tablero tienen al menos una ficha,
+ 32+  BE4F              ;      indicando si el juego ha terminado en un empate por tablero lleno.
+ 33+  BE4F              ; NOTAS: Recorre la primera fila lógica de cada columna para determinar si hay espacio.
+ 34+  BE4F              LC_COMPROBAR_TABLERO_LLENO:
+ 35+  BE4F DD 21 19 80      LD IX, TABLERO_ACTUAL
+ 36+  BE53 06 07            LD B, 7 ; Contador de las 7 columnas
+ 37+  BE55 11 07 00         LD DE, COLUMN_BOARD_SIZE   ; Desplazamiento de 6 en 6 para ir al siguiente slot de la columna
+ 38+  BE58              CTL_BUCLE:
+ 39+  BE58 DD 7E 00         LD A, (IX)  ; Carga en A el valor de la celda actual que apunta IX
+ 40+  BE5B B7               OR A    ; Verifica si hay un hueco vacio
+ 41+  BE5C C8               RET Z ; RET SIN EMPATE, A = 0, hay hueco
+ 42+  BE5D DD 19            ADD IX, DE  ; Salta a la siguiente posicion para comprobar ( IX + 6, siguiente fila)
+ 43+  BE5F 10 F7            DJNZ CTL_BUCLE
+ 44+  BE61 3E 20            LD A, 32 ; No encontro huecos
+ 45+  BE63 C9               RET ; RET CON EMPATE, A = 32
+ 46+  BE64
+ 47+  BE64              ; LC_COMPROBAR_VICTORIA_JUGADOR
+ 48+  BE64              ; RECIBE: Nada (asume que la última jugada ha sido registrada en las variables de estado)
+ 49+  BE64              ; DEVUELVE:
+ 50+  BE64              ;   A = 0 si se detecta una victoria.
+ 51+  BE64              ;   A = 1 si no se detecta victoria (el juego debe continuar o es empate).
+ 52+  BE64              ; USO: Revisa el tablero en todas las direcciones posibles (horizontal, vertical, diagonales)
+ 53+  BE64              ;      a partir de la última ficha colocada para determinar si hay 4 en raya.
+ 54+  BE64              ; NOTAS: Llama a LC_COMPROBAR_4_EN_RAYA_HORIZONTAL, LC_COMPROBAR_4_EN_RAYA_VERTICAL,
+ 55+  BE64              ;        y LC_COMPROBAR_4_EN_RAYA_DIAGONALES.
+ 56+  BE64              LC_COMPROBAR_VICTORIA_JUGADOR:
+ 57+  BE64                  ; Comprobamos Horizontal
+ 58+  BE64 CD 89 BE         CALL LC_COMPROBAR_4_EN_RAYA_HORIZONTAL
+ 59+  BE67 FE 04            CP 4                         ; Comparamos el resultado con 4
+ 60+  BE69 30 12            JR NC, VICTORIA_CONFIRMADA   ; Si A >= 4 (No Carry), saltamos a victoria
+ 61+  BE6B
+ 62+  BE6B                  ; Comprobamos Vertical
+ 63+  BE6B CD BF BE         CALL LC_COMPROBAR_4_EN_RAYA_VERTICAL
+ 64+  BE6E FE 04            CP 4
+ 65+  BE70 30 0B            JR NC, VICTORIA_CONFIRMADA
+ 66+  BE72
+ 67+  BE72                  ; Comprobamos Diagonales
+ 68+  BE72 CD EF BE         CALL LC_COMPROBAR_4_EN_RAYA_DIAGONALES
+ 69+  BE75 FE 04            CP 4
+ 70+  BE77 30 04            JR NC, VICTORIA_CONFIRMADA
+ 71+  BE79
+ 72+  BE79                  ; SI LLEGAMOS AQUÍ, NADIE GANÓ
+ 73+  BE79 3E 01            LD A, 1      ; Cargamos 1 (Código de "Sigue jugando")
+ 74+  BE7B B7               OR A         ; Aseguramos que el flag Z se apague
+ 75+  BE7C C9               RET          ; Volvemos
+ 76+  BE7D
+ 77+  BE7D              ; VICTORIA_CONFIRMADA (subrutina de LC_COMPROBAR_VICTORIA_JUGADOR)
+ 78+  BE7D              ; RECIBE: Nada
+ 79+  BE7D              ; DEVUELVE:
+ 80+  BE7D              ;   A = 0
+ 81+  BE7D              ; USO: Registra al jugador actual como ganador y prepara el valor de retorno para indicar victoria.
+ 82+  BE7D              ; NOTAS: Llama a HAY_GANADOR para almacenar el color del jugador.
+ 83+  BE7D              VICTORIA_CONFIRMADA:
+ 84+  BE7D CD 81 BE         CALL HAY_GANADOR  ; Guarda el ganador y pone A=0
+ 85+  BE80 C9               RET               ; Devuelve A=0 (Victoria)
+ 86+  BE81
+ 87+  BE81              ; Guarda en la variable ganador el color del jugador actual
+ 88+  BE81              ; HAY_GANADOR
+ 89+  BE81              ; RECIBE: Nada (lee de COLOR_JUGADOR_ACTUAL)
+ 90+  BE81              ; DEVUELVE:
+ 91+  BE81              ;   A = 0
+ 92+  BE81              ; USO: Almacena el color del jugador actual en la variable GANADOR.
+ 93+  BE81              ; NOTAS: Resetea el registro A a 0 antes de retornar.
+ 94+  BE81              HAY_GANADOR:
+ 95+  BE81 3A 0D 80         LD A, (COLOR_JUGADOR_ACTUAL)
+ 96+  BE84 32 0E 80         LD (GANADOR), A
+ 97+  BE87 AF               XOR A
+ 98+  BE88 C9               RET ; RET CON GANADOR, A = 0
+ 99+  BE89
+100+  BE89              ; ############################################################################
+101+  BE89              ; ############### COMPROBAR 4 EN RAYA EN DISTINTAS DIRECCIONES ###############
+102+  BE89              ; ############################################################################
+103+  BE89
+104+  BE89              ; LC_COMPROBAR_4_EN_RAYA_HORIZONTAL
+105+  BE89              ; RECIBE: Nada (asume que U_CALC_TABLERO_POS ha sido llamado con la última ficha)
+106+  BE89              ; DEVUELVE:
+107+  BE89              ;   A: Número de fichas consecutivas encontradas horizontalmente (incluyendo la última ficha).
+108+  BE89              ; USO: Verifica si hay 4 o más fichas consecutivas del mismo color en horizontal.
+109+  BE89              ; NOTAS: Utiliza LEFT_COUNTER y RIGHT_COUNTER para almacenar los conteos.
+110+  BE89              ;        Llama a U_CALC_TABLERO_POS para la posición inicial y CONTAR_TOTALES.
+111+  BE89              LC_COMPROBAR_4_EN_RAYA_HORIZONTAL:
+112+  BE89 E5               PUSH HL
+113+  BE8A DD 21 19 80      LD IX, TABLERO_ACTUAL
+114+  BE8E CD 42 C0         CALL U_CALC_TABLERO_POS ; Calcula la direccion de memoria exacta de la ultima ficha puesta en IX
+115+  BE91 11 F9 FF         LD DE, $FFF9 ; -7 en complemento a 2 para desplazarse por columnas hacia la izquierda en IX
+116+  BE94 0E 00            LD C, 0
+117+  BE96              ; CONTAR_IZQUIERDA (subrutina de LC_COMPROBAR_4_EN_RAYA_HORIZONTAL y otras diagonales)
+118+  BE96              ; RECIBE:
+119+  BE96              ;   IX: Puntero a la posición actual en el tablero.
+120+  BE96              ;   JUGADOR_ACTUAL: Color del jugador actual.
+121+  BE96              ; DEVUELVE: Nada (actualiza LEFT_COUNTER)
+122+  BE96              ; USO: Cuenta el número de fichas consecutivas del jugador actual a la izquierda (o diagonalmente)
+123+  BE96              ;      de la posición inicial.
+124+  BE96              CONTAR_IZQUIERDA:
+125+  BE96 3A 0C 80         LD A, (JUGADOR_ACTUAL) ; Se guarda el color del jugador actual
+126+  BE99 47               LD B, A ; Se guarda en B
+127+  BE9A DD 19            ADD IX, DE ; Desplazamos IX una columna a la izquierda
+128+  BE9C DD 7E 00         LD A, (IX) ; Guardamos el contenido de IX en A
+129+  BE9F B8               CP B ; Comparamos con B
+130+  BEA0 CC 91 BF         CALL Z, INC_CNT_IZQ ; Si son iguales, debemos incrementar el contador de consecutivos que hay hacia la 'izquierda' de la ficha
+131+  BEA3 28 F1            JR Z, CONTAR_IZQUIERDA ; Si fueron iguales, podemos continuar contando más fichas en esta dirección
+132+  BEA5
+133+  BEA5 E1               POP HL
+134+  BEA6 CD 42 C0         CALL U_CALC_TABLERO_POS ; Volvemos al IX de la ficha que fue soltada en este turno
+135+  BEA9 11 07 00         LD DE, COLUMN_BOARD_SIZE ; Cargamos 7 en DE
+136+  BEAC              ; CONTAR_IZQUIERDA (subrutina de LC_COMPROBAR_4_EN_RAYA_HORIZONTAL y otras diagonales)
+137+  BEAC              ; RECIBE:
+138+  BEAC              ;   IX: Puntero a la posición actual en el tablero.
+139+  BEAC              ;   JUGADOR_ACTUAL: Color del jugador actual.
+140+  BEAC              ; DEVUELVE: Nada (actualiza LEFT_COUNTER)
+141+  BEAC              ; USO: Cuenta el número de fichas consecutivas del jugador actual a la izquierda (o diagonalmente)
+142+  BEAC              ;      de la posición inicial.
+143+  BEAC              ; CONTAR_DERECHA (subrutina de LC_COMPROBAR_4_EN_RAYA_HORIZONTAL y otras diagonales)
+144+  BEAC              ; RECIBE:
+145+  BEAC              ;   IX: Puntero a la posición actual en el tablero.
+146+  BEAC              ;   JUGADOR_ACTUAL: Color del jugador actual.
+147+  BEAC              ; DEVUELVE: Nada (actualiza RIGHT_COUNTER)
+148+  BEAC              ; USO: Cuenta el número de fichas consecutivas del jugador actual a la derecha (o diagonalmente)
+149+  BEAC              ;      de la posición inicial.
+150+  BEAC              CONTAR_DERECHA: ; Mismo concepto que CONTAR_IZQUIERDA, pero desplaza en columnas hacia la derecha en vez de la izquierda
+151+  BEAC 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+152+  BEAF 47               LD B, A
+153+  BEB0 DD 19            ADD IX, DE
+154+  BEB2 DD 7E 00         LD A, (IX)
+155+  BEB5 B8               CP B
+156+  BEB6 CC 9B BF         CALL Z, INC_CNT_DER
+157+  BEB9 28 F1            JR Z, CONTAR_DERECHA
+158+  BEBB CD 7A BF         CALL CONTAR_TOTALES ; Cuenta el total de consecutivos a la izquierda y derecha de la ficha soltada.
+159+  BEBE C9               RET
+160+  BEBF
+161+  BEBF              ; LC_COMPROBAR_4_EN_RAYA_VERTICAL
+162+  BEBF              ; RECIBE: Nada (asume que U_CALC_TABLERO_POS ha sido llamado con la última ficha)
+163+  BEBF              ; DEVUELVE:
+164+  BEBF              ;   A: Número de fichas consecutivas encontradas verticalmente (incluyendo la última ficha).
+165+  BEBF              ; USO: Verifica si hay 4 o más fichas consecutivas del mismo color en vertical.
+166+  BEBF              ; NOTAS: Utiliza LEFT_COUNTER y RIGHT_COUNTER para almacenar los conteos.
+167+  BEBF              ;        Llama a U_CALC_TABLERO_POS para la posición inicial y CONTAR_TOTALES.
+168+  BEBF              LC_COMPROBAR_4_EN_RAYA_VERTICAL: ; Mismo concepto que comprobación en horizontal, pero puede hacer DEC IX e INC IX directamente
+169+  BEBF E5               PUSH HL
+170+  BEC0 DD 21 19 80      LD IX, TABLERO_ACTUAL
+171+  BEC4 CD 42 C0         CALL U_CALC_TABLERO_POS
+172+  BEC7 0E 00            LD C, 0
+173+  BEC9              ; CONTAR_ARRIBA (subrutina de LC_COMPROBAR_4_EN_RAYA_VERTICAL)
+174+  BEC9              ; RECIBE:
+175+  BEC9              ;   IX: Puntero a la posición actual en el tablero.
+176+  BEC9              ;   JUGADOR_ACTUAL: Color del jugador actual.
+177+  BEC9              ; DEVUELVE: Nada (actualiza LEFT_COUNTER)
+178+  BEC9              ; USO: Cuenta el número de fichas consecutivas del jugador actual hacia arriba.
+179+  BEC9              CONTAR_ARRIBA:
+180+  BEC9 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+181+  BECC 47               LD B, A
+182+  BECD DD 2B            DEC IX
+183+  BECF DD 7E 00         LD A, (IX)
+184+  BED2 B8               CP B
+185+  BED3 CC 91 BF         CALL Z, INC_CNT_IZQ
+186+  BED6 28 F1            JR Z, CONTAR_ARRIBA
+187+  BED8
+188+  BED8 E1               POP HL
+189+  BED9 CD 42 C0         CALL U_CALC_TABLERO_POS
+190+  BEDC              ; CONTAR_ABAJO (subrutina de LC_COMPROBAR_4_EN_RAYA_VERTICAL)
+191+  BEDC              ; RECIBE:
+192+  BEDC              ;   IX: Puntero a la posición actual en el tablero.
+193+  BEDC              ;   JUGADOR_ACTUAL: Color del jugador actual.
+194+  BEDC              ; DEVUELVE: Nada (actualiza RIGHT_COUNTER)
+195+  BEDC              ; USO: Cuenta el número de fichas consecutivas del jugador actual hacia abajo.
+196+  BEDC              CONTAR_ABAJO:
+197+  BEDC 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+198+  BEDF 47               LD B, A
+199+  BEE0 DD 23            INC IX
+200+  BEE2 DD 7E 00         LD A, (IX)
+201+  BEE5 B8               CP B
+202+  BEE6 CC 9B BF         CALL Z, INC_CNT_DER
+203+  BEE9 28 F1            JR Z, CONTAR_ABAJO
+204+  BEEB CD 7A BF         CALL CONTAR_TOTALES
+205+  BEEE C9               RET
+206+  BEEF
+207+  BEEF              ; LC_COMPROBAR_4_EN_RAYA_DIAGONALES
+208+  BEEF              ; RECIBE: Nada (asume que U_CALC_TABLERO_POS ha sido llamado con la última ficha)
+209+  BEEF              ; DEVUELVE:
+210+  BEEF              ;   A: Número de fichas consecutivas encontradas diagonalmente (incluyendo la última ficha).
+211+  BEEF              ; USO: Verifica si hay 4 o más fichas consecutivas del mismo color en ambas direcciones diagonales.
+212+  BEEF              ; NOTAS: Utiliza LEFT_COUNTER y RIGHT_COUNTER para almacenar los conteos para cada diagonal.
+213+  BEEF              ;        Llama a U_CALC_TABLERO_POS para la posición inicial y CONTAR_TOTALES.
+214+  BEEF              LC_COMPROBAR_4_EN_RAYA_DIAGONALES:
+215+  BEEF DD 21 19 80      LD IX, TABLERO_ACTUAL
+216+  BEF3 CD 42 C0         CALL U_CALC_TABLERO_POS
+217+  BEF6                  ;LD C, 0
+218+  BEF6 E5               PUSH HL
+219+  BEF7              ; CONTAR_UPPER_LEFT (subrutina de LC_COMPROBAR_4_EN_RAYA_DIAGONALES)
+220+  BEF7              ; RECIBE:
+221+  BEF7              ;   H: Fila actual de la ficha
+222+  BEF7              ;   L: Columna actual de la ficha
+223+  BEF7              ;   JUGADOR_ACTUAL: Color del jugador actual.
+224+  BEF7              ; DEVUELVE: Nada (actualiza INC_CNT_IZQ)
+225+  BEF7              ; USO: Cuenta el número de fichas consecutivas del jugador actual en la dirección diagonal superior izquierda.
+226+  BEF7              CONTAR_UPPER_LEFT:
+227+  BEF7 7C               LD A, H
+228+  BEF8 B7               OR A
+229+  BEF9 28 18            JR Z, FIN_UPPER_LEFT
+230+  BEFB 7D               LD A, L
+231+  BEFC B7               OR A            ; CP 0
+232+  BEFD 28 14            JR Z, FIN_UPPER_LEFT
+233+  BEFF
+234+  BEFF 25               DEC H
+234+  BF00 2D             DEC L ; Movemos IX a la posición diagonal superior izquierda
+235+  BF01 CD 42 C0         CALL U_CALC_TABLERO_POS ; Aqui B se corrompe con el numero de columna
+236+  BF04                  ; DESPLAZAMIENTO DE IX
+237+  BF04 3A 0C 80         LD A, (JUGADOR_ACTUAL)  ; Se vuelve a leer quien esta jugando
+238+  BF07 47               LD B, A ; Se restaura el valor correcto de B
+239+  BF08 DD 7E 00         LD A, (IX)
+240+  BF0B B8               CP B    ; Ahora si se comparan los colores
+241+  BF0C 20 05            JR NZ, FIN_UPPER_LEFT
+242+  BF0E CD 91 BF         CALL INC_CNT_IZQ
+243+  BF11 18 E4            JR CONTAR_UPPER_LEFT
+244+  BF13              FIN_UPPER_LEFT:
+245+  BF13 E1               POP HL
+246+  BF14 E5               PUSH HL
+247+  BF15              ; CONTAR_LOWER_RIGHT (subrutina de LC_COMPROBAR_4_EN_RAYA_DIAGONALES)
+248+  BF15              ; RECIBE:
+249+  BF15              ;   H: Fila actual de la ficha
+250+  BF15              ;   L: Columna actual de la ficha
+251+  BF15              ;   JUGADOR_ACTUAL: Color del jugador actual.
+252+  BF15              ; DEVUELVE: Nada (actualiza INC_CNT_DER)
+253+  BF15              ; USO: Cuenta el número de fichas consecutivas del jugador actual en la dirección diagonal inferior derecha.
+254+  BF15              CONTAR_LOWER_RIGHT:
+255+  BF15 7C               LD A, H
+256+  BF16 FE 05            CP 5
+257+  BF18 28 19            JR Z, FIN_LOWER_RIGHT
+258+  BF1A 7D               LD A, L
+259+  BF1B FE 06            CP 6
+260+  BF1D 28 14            JR Z, FIN_LOWER_RIGHT
+261+  BF1F
+262+  BF1F 24               INC H
+262+  BF20 2C             INC L ; Movemos IX a la posición diagonal inferior derecha
+263+  BF21 CD 42 C0         CALL U_CALC_TABLERO_POS
+264+  BF24                  ; DESPLAZAMIENTO DE IX
+265+  BF24 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+266+  BF27 47               LD B, A
+267+  BF28 DD 7E 00         LD A, (IX)
+268+  BF2B B8               CP B
+269+  BF2C 20 05            JR NZ, FIN_LOWER_RIGHT
+270+  BF2E CC 9B BF         CALL Z, INC_CNT_DER
+271+  BF31 18 E2            JR CONTAR_LOWER_RIGHT
+272+  BF33              FIN_LOWER_RIGHT:
+273+  BF33 E1               POP HL
+274+  BF34 CD 7A BF         CALL CONTAR_TOTALES ; Contamos totales en esa diagonal Superior Izquierda + Inferior Derecha
+275+  BF37 C0               RET NZ ; RET aquí si ya se consiguió que los totales superaran 3.
+276+  BF38 E5               PUSH HL
+277+  BF39              ; CONTAR_UPPER_RIGHT (subrutina de LC_COMPROBAR_4_EN_RAYA_DIAGONALES)
+278+  BF39              ; RECIBE:
+279+  BF39              ;   H: Fila actual de la ficha
+280+  BF39              ;   L: Columna actual de la ficha
+281+  BF39              ;   JUGADOR_ACTUAL: Color del jugador actual.
+282+  BF39              ; DEVUELVE: Nada (actualiza INC_CNT_DER)
+283+  BF39              ; USO: Cuenta el número de fichas consecutivas del jugador actual en la dirección diagonal superior derecha.
+284+  BF39              CONTAR_UPPER_RIGHT:
+285+  BF39                  ; Si Fila (H) = 0 o Columna (L) = 6, no podemos subir a la derecha
+286+  BF39 7C               LD A, H
+287+  BF3A B7               OR A
+288+  BF3B 28 19            JR Z, FIN_UPPER_RIGHT
+289+  BF3D 7D               LD A, L
+290+  BF3E FE 06            CP 6
+291+  BF40 28 14            JR Z, FIN_UPPER_RIGHT
+292+  BF42
+293+  BF42 25               DEC H
+293+  BF43 2C             INC L
+294+  BF44 CD 42 C0         CALL U_CALC_TABLERO_POS
+295+  BF47                  ; MOVIMIENTO
+296+  BF47 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+297+  BF4A 47               LD B, A
+298+  BF4B                  ; COMPROBACIÓN
+299+  BF4B DD 7E 00         LD A, (IX)
+300+  BF4E B8               CP B
+301+  BF4F 20 05            JR NZ, FIN_UPPER_RIGHT
+302+  BF51
+303+  BF51 CD 9B BF         CALL INC_CNT_DER ; Usamos el contador "derecho" para una mitad de esta diagonal
+304+  BF54 18 E3            JR CONTAR_UPPER_RIGHT
+305+  BF56              FIN_UPPER_RIGHT:
+306+  BF56
+307+  BF56 E1               POP HL ; Recuperamos origen
+308+  BF57 E5               PUSH HL ; Guardamos para la ultima dirección
+309+  BF58
+310+  BF58              ; CONTAR_LOWER_LEFT (subrutina de LC_COMPROBAR_4_EN_RAYA_DIAGONALES)
+311+  BF58              ; RECIBE:
+312+  BF58              ;   H: Fila actual de la ficha
+313+  BF58              ;   L: Columna actual de la ficha
+314+  BF58              ;   JUGADOR_ACTUAL: Color del jugador actual.
+315+  BF58              ; DEVUELVE: Nada (actualiza INC_CNT_IZQ)
+316+  BF58              ; USO: Cuenta el número de fichas consecutivas del jugador actual en la dirección diagonal inferior izquierda.
+317+  BF58              CONTAR_LOWER_LEFT:
+318+  BF58                  ; Si Fila (H) = 5 o Columna (L) = 0, no podemos bajar a la izquierda
+319+  BF58 7C               LD A, H
+320+  BF59 FE 05            CP 5
+321+  BF5B 28 18            JR Z, FIN_LOWER_LEFT
+322+  BF5D 7D               LD A, L
+323+  BF5E B7               OR A
+324+  BF5F 28 14            JR Z, FIN_LOWER_LEFT
+325+  BF61
+326+  BF61 24               INC H
+326+  BF62 2D             DEC L
+327+  BF63 CD 42 C0         CALL U_CALC_TABLERO_POS
+328+  BF66                  ; MOVIMIENTO
+329+  BF66 3A 0C 80         LD A, (JUGADOR_ACTUAL)
+330+  BF69 47               LD B, A
+331+  BF6A                  ; COMPROBACIÓN
+332+  BF6A DD 7E 00         LD A, (IX)
+333+  BF6D B8               CP B
+334+  BF6E 20 05            JR NZ, FIN_LOWER_LEFT
+335+  BF70
+336+  BF70 CD 91 BF         CALL INC_CNT_IZQ ; Usamos el contador "izquierdo" para la otra mitad
+337+  BF73 18 E3            JR CONTAR_LOWER_LEFT
+338+  BF75              FIN_LOWER_LEFT:
+339+  BF75
+340+  BF75 E1               POP HL
+341+  BF76 CD 7A BF         CALL CONTAR_TOTALES
+342+  BF79 C9               RET
+343+  BF7A
+344+  BF7A              ; CONTAR_TOTALES
+345+  BF7A              ; RECIBE: Nada (lee de LEFT_COUNTER y RIGHT_COUNTER)
+346+  BF7A              ; DEVUELVE:
+347+  BF7A              ;   A: El número total de fichas consecutivas (izquierda + derecha + 1 para la ficha actual).
+348+  BF7A              ;      Si el total es >= 4, el Carry Flag se resetea (NC). Si es < 4, el Carry Flag se activa (C).
+349+  BF7A              ; USO: Calcula el número total de fichas consecutivas en una línea (horizontal, vertical o diagonal).
+350+  BF7A              ; NOTAS: Resetea LEFT_COUNTER y RIGHT_COUNTER si el total es menor que 4.
+351+  BF7A              CONTAR_TOTALES:
+352+  BF7A 3A 0F 80         LD A, (LEFT_COUNTER) ; Guardamos el contador lateral 1
+353+  BF7D 4F               LD C, A ; Lo guardamos en C
+354+  BF7E 3A 10 80         LD A, (RIGHT_COUNTER) ; Guardamos el contador lateral 2
+355+  BF81 81               ADD A, C ; Le agregamos C - A = Left_Counter + Right_Counter
+356+  BF82 3C               INC A ; A = Left_Counter + Right_Counter + 1
+357+  BF83                  ; Ficha soltada + consecutivas a un lado + consecutivas al opuesto
+358+  BF83 FE 04            CP 4 ; Comparamos con 4
+359+  BF85 30 08            JR NC, SALIDA_CONTAR_TOTALES ; Si fue 4 o más, el flag carry estará en 0 = NC
+360+  BF87 3E 00            LD A, 0 ; Guardar A = 0
+361+  BF89 32 0F 80         LD (LEFT_COUNTER), A ; Reiniciamos los contadores
+362+  BF8C 32 10 80         LD (RIGHT_COUNTER), A
+363+  BF8F              SALIDA_CONTAR_TOTALES:
+364+  BF8F B7               OR A ; No modifica A pero activa flags según el caso
+365+  BF90 C9               RET ; RET CON EL VALOR DE GANADOR (A != 0) o NO
+366+  BF91
+367+  BF91              ; INC_CNT_IZQ
+368+  BF91              ; RECIBE: Nada
+369+  BF91              ; DEVUELVE: Nada (incrementa LEFT_COUNTER)
+370+  BF91              ; USO: Incrementa el contador de fichas consecutivas hacia la izquierda (o en una dirección).
+371+  BF91              ; NOTAS: Guarda y restaura el registro AF.
+372+  BF91              INC_CNT_IZQ:
+373+  BF91 F5               PUSH AF
+374+  BF92 3A 0F 80         LD A, (LEFT_COUNTER)
+375+  BF95 3C               INC A ; Incrementa el contador por 1
+376+  BF96 32 0F 80         LD (LEFT_COUNTER), A ; Guarda el nuevo valor en la variable
+377+  BF99 F1               POP AF
+378+  BF9A C9               RET
+379+  BF9B
+380+  BF9B              ; INC_CNT_DER
+381+  BF9B              ; RECIBE: Nada
+382+  BF9B              ; DEVUELVE: Nada (incrementa RIGHT_COUNTER)
+383+  BF9B              ; USO: Incrementa el contador de fichas consecutivas hacia la derecha (o en una dirección).
+384+  BF9B              ; NOTAS: Guarda y restaura el registro AF.
+385+  BF9B              INC_CNT_DER:
+386+  BF9B F5               PUSH AF
+387+  BF9C 3A 10 80         LD A, (RIGHT_COUNTER)
+388+  BF9F 3C               INC A ; Incrementa el contador por 1
+389+  BFA0 32 10 80         LD (RIGHT_COUNTER), A ; Guarda el nuevo valor en la variable
+390+  BFA3 F1               POP AF
+391+  BFA4 C9               RET
+392+  BFA5
+393+  BFA5
+394+  BFA5              ; LC_SLOT_POINTER
+395+  BFA5              ; RECIBE:
+396+  BFA5              ;   H: Número de fila del tablero (0-5).
+397+  BFA5              ;   L: Número de columna del tablero (0-6).
+398+  BFA5              ; DEVUELVE:
+399+  BFA5              ;   HL: Dirección de videoram correspondiente a la celda (fila, columna) del tablero.
+400+  BFA5              ; USO: Convierte las coordenadas lógicas de fila y columna del tablero en una dirección
+401+  BFA5              ;      física en la memoria de video (VRAM) del ZX Spectrum para dibujar o leer atributos.
+402+  BFA5              ; NOTAS: El cálculo es específico para la organización de la VRAM del ZX Spectrum.
+403+  BFA5              ;        Guarda y restaura el registro AF.
+404+  BFA5              LC_SLOT_POINTER:
+405+  BFA5
+406+  BFA5 F5               PUSH AF
+407+  BFA6 7D               LD A, L
+408+  BFA7 85               ADD L
+408+  BFA8 85             ADD L
+408+  BFA9 C6 05          ADD 5
+409+  BFAB 6F               LD L, A
+410+  BFAC 7C               LD A, H ; 0 0 0 H4 H3 H2 H1 H0
+411+  BFAD 84               ADD H
+411+  BFAE 84             ADD H
+411+  BFAF C6 02          ADD 2
+412+  BFB1 67               LD H, A
+413+  BFB2 CB 27            SLA A
+413+  BFB4 CB 27          SLA A
+413+  BFB6 CB 27          SLA A
+413+  BFB8 CB 27          SLA A
+413+  BFBA CB 27          SLA A ; H2 H1 H0 0 0 0 0 0
+414+  BFBC B5               OR L ; H2 H1 H0 L4 L3 L2 L1 L0
+415+  BFBD 6F               LD L, A
+416+  BFBE 7C               LD A, H ; 0 0 0 H4 H3 H2 H1 H0
+417+  BFBF CB 2F            SRA A
+417+  BFC1 CB 2F          SRA A
+417+  BFC3 CB 2F          SRA A; 0 0 0 0 0 0 H4 H3
+418+  BFC5 F6 58            OR $58 ; 0 1 0 1 1 0 H4 H3
+419+  BFC7 67               LD H, A
+420+  BFC8                  ; HL = 0 1 0 1 1 0 H4 H3 H2 H1 H0 L4 L3 L2 L1 L0
+421+  BFC8 F1               POP AF
+422+  BFC9 C9               RET
+423+  BFCA
+424+  BFCA              ; LC_VALIDPLAY
+425+  BFCA              ; RECIBE:
+426+  BFCA              ;   D: Carácter de la tecla pulsada ('Q', 'W', 'E', 'I', 'O', 'P').
+427+  BFCA              ;   HL: Contiene la fila y columna actual de la ficha (H=fila, L=columna).
+428+  BFCA              ; DEVUELVE:
+429+  BFCA              ;   A = 1 si la jugada no es válida.
+430+  BFCA              ;   A = 2 si la jugada es válida.
+431+  BFCA              ; USO: Comprueba si la acción de movimiento o colocación de ficha solicitada por el jugador es válida
+432+  BFCA              ;      según las reglas del juego y el estado actual del tablero.
+433+  BFCA              ; NOTAS: Se ha eliminado la comprobación de la tecla 'F' tras la refactorización.
+434+  BFCA              LC_VALIDPLAY:
+435+  BFCA 7A               LD A, D
+436+  BFCB FE 51            CP 'Q'
+436+  BFCD 28 18          JR Z, VALIDLEFT
+437+  BFCF FE 49            CP 'I'
+437+  BFD1 28 14          JR Z, VALIDLEFT
+438+  BFD3 FE 57            CP 'W'
+438+  BFD5 28 2C          JR Z, VALIDRIGHT
+439+  BFD7 FE 4F            CP 'O'
+439+  BFD9 28 28          JR Z, VALIDRIGHT
+440+  BFDB FE 45            CP 'E'
+440+  BFDD 28 40          JR Z, VALIDENTER
+441+  BFDF FE 50            CP 'P'
+441+  BFE1 28 3C          JR Z, VALIDENTER
+442+  BFE3 FE 46            CP 'F'
+442+  BFE5 28 56          JR Z, VALID ; F = Fin de la partida, siempre es válido
+443+  BFE7
+444+  BFE7              ; Comprueba si fue una pulsación váida para mover la ficha a la izquierda
+445+  BFE7              ; VALIDLEFT (subrutina de LC_VALIDPLAY)
+446+  BFE7              ; RECIBE:
+447+  BFE7              ;   HL: Fila y columna actual de la ficha.
+448+  BFE7              ; DEVUELVE:
+449+  BFE7              ;   Carry Flag (C): Set si la jugada a la izquierda es válida, Reset si no.
+450+  BFE7              ; USO: Verifica si la ficha puede moverse una posición a la izquierda.
+451+  BFE7              ; NOTAS: Comprueba si la posición más a la izquierda del tablero está ocupada.
+452+  BFE7              VALIDLEFT:
+453+  BFE7 E5               PUSH HL
+454+  BFE8 21 00 00         LD HL, $00
+455+  BFEB CD A5 BF         CALL LC_SLOT_POINTER
+456+  BFEE 7E               LD A, (HL)
+457+  BFEF E1               POP HL
+458+  BFF0 FE 80            CP BLINK ; si el atributo de color en HL es menor que blink (que lo será si no está sobre la posición más izquierda del tablero)
+459+  BFF2 38 49            JR C, VALID ; se hará una activación del flag C, por lo que será válida la pulsación
+460+  BFF4                  ; Marco en rojo si la jugada no es válida
+461+  BFF4 F5               PUSH AF
+462+  BFF5 3E 02            LD A, COLOR_ROJO
+463+  BFF7 D3 FE            OUT ($FE), A
+464+  BFF9 CD 53 C0         CALL U_ESPERAR
+465+  BFFC 3E 00            LD A, 0
+466+  BFFE D3 FE            OUT ($FE), A
+467+  C000 F1               POP AF
+468+  C001 18 37            JR NONVALID
+469+  C003
+470+  C003              ; Comprueba si fue una pulsación válida para mover la ficha a la derecha
+471+  C003              ; VALIDRIGHT (subrutina de LC_VALIDPLAY)
+472+  C003              ; RECIBE:
+473+  C003              ;   HL: Fila y columna actual de la ficha.
+474+  C003              ; DEVUELVE:
+475+  C003              ;   Carry Flag (C): Set si la jugada a la derecha es válida, Reset si no.
+476+  C003              ; USO: Verifica si la ficha puede moverse una posición a la derecha.
+477+  C003              ; NOTAS: Comprueba si la posición más a la derecha del tablero está ocupada.
+478+  C003              VALIDRIGHT:
+479+  C003 E5               PUSH HL
+480+  C004 21 06 00         LD HL, $06 ; mismo concepto que validleft, pero la comparación se hace con el contenido de la fila 0, columna 6 en vez de la 0,0
+481+  C007 CD A5 BF         CALL LC_SLOT_POINTER
+482+  C00A 7E               LD A, (HL)
+483+  C00B E1               POP HL
+484+  C00C FE 80            CP BLINK
+485+  C00E 38 2D            JR C, VALID
+486+  C010                  ; Marco en rojo si la jugada no es válida
+487+  C010 F5               PUSH AF
+488+  C011 3E 02            LD A, COLOR_ROJO
+489+  C013 D3 FE            OUT ($FE), A
+490+  C015 CD 53 C0         CALL U_ESPERAR
+491+  C018 3E 00            LD A, 0
+492+  C01A D3 FE            OUT ($FE), A
+493+  C01C F1               POP AF
+494+  C01D 18 1B            JR NONVALID
+495+  C01F              ; VALIDENTER (subrutina de LC_VALIDPLAY)
+496+  C01F              ; RECIBE:
+497+  C01F              ;   DE: Registros guardados en el stack.
+498+  C01F              ;   HL: Fila y columna actual de la ficha.
+499+  C01F              ; DEVUELVE:
+500+  C01F              ;   A = 1 si la columna está llena (no válida).
+501+  C01F              ;   A = 2 si la columna tiene espacio (válida).
+502+  C01F              ; USO: Verifica si hay espacio en la columna actual para soltar una ficha.
+503+  C01F              ; NOTAS: Utiliza U_CALC_TABLERO_POS para comprobar el estado de la celda.
+504+  C01F              ;        Parpadea el marco en rojo si la columna está llena.
+505+  C01F              VALIDENTER: ; mismo concepto que validleft y right, pero la comparación se hace con la ficha inmediatamente inferior
+506+  C01F D5               PUSH DE
+506+  C020 E5             PUSH HL
+507+  C021 CD 42 C0         CALL U_CALC_TABLERO_POS
+508+  C024 DD 7E 00         LD A, (IX)
+509+  C027 E1               POP HL
+509+  C028 D1             POP DE
+510+  C029 FE 00            CP 0
+510+  C02B 28 10          JR Z, VALID ; si aquí no saltó a valid, lee directamente la siguiente instrucción,
+511+  C02D                                    ; que serán las correspondientes a NONVALID
+512+  C02D                  ; Marco en rojo si la columna esta llena
+513+  C02D F5               PUSH AF
+514+  C02E 3E 02            LD A, COLOR_ROJO
+515+  C030 D3 FE            OUT ($FE), A
+516+  C032 CD 53 C0         CALL U_ESPERAR
+517+  C035 3E 00            LD A, 0
+518+  C037 D3 FE            OUT ($FE), A
+519+  C039 F1               POP AF
+520+  C03A
+521+  C03A              ; NONVALID (subrutina de LC_VALIDPLAY)
+522+  C03A              ; RECIBE: Nada
+523+  C03A              ; DEVUELVE:
+524+  C03A              ;   A = 1
+525+  C03A              ; USO: Establece el valor de retorno para indicar que una jugada no es válida.
+526+  C03A              NONVALID:
+527+  C03A 3E 01            LD A, 1
+528+  C03C C9               RET
+529+  C03D              ; VALID (subrutina de LC_VALIDPLAY)
+530+  C03D              ; RECIBE: Nada
+531+  C03D              ; DEVUELVE:
+532+  C03D              ;   A = 2
+533+  C03D              ; USO: Establece el valor de retorno para indicar que una jugada es válida.
+534+  C03D              VALID:
+535+  C03D 3E 02            LD A, 2
+536+  C03F C9               RET
+537+  C040
+538+  C040
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\logic_checks.asm
+ 20   C040                  INCLUDE "utilities.asm"      ; Rutinas que no son características de ninguna función particular
+# file opened: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\utilities.asm
+  1+  C040 18 FE        UTILITIES: JR UTILITIES
+  2+  C042              ; #######################################################################
+  3+  C042              ; PLANTILLA DOCUMENTACION DE RUTINAS
+  4+  C042              ; #######################################################################
+  5+  C042              ; TITULO_RUTINA
+  6+  C042              ; RECIBE: [VALORES O REGISTROS QUE RECIBE PARA FUNCIONAR CORRECTAMENTE]
+  7+  C042              ; DEVUELVE: [VALORES O REGISTROS QUE DEVUELVE AL TERMINAR EJECUCION]
+  8+  C042              ; USO: [PARA QUE SE UTILIZA]
+  9+  C042              ; NOTAS: [ASPECTOS A CONSIDERAR EN EL USO DE LA RUTINA]
+ 10+  C042
+ 11+  C042
+ 12+  C042              ; U_CALC_TABLERO_POS
+ 13+  C042              ; RECIBE:
+ 14+  C042              ;   H: Número de fila (0-5)
+ 15+  C042              ;   L: Número de columna (0-6)
+ 16+  C042              ; DEVUELVE:
+ 17+  C042              ;   IX: Dirección de memoria de la posición calculada dentro de TABLERO_ACTUAL
+ 18+  C042              ; USO: Convierte las coordenadas de fila y columna del tablero en una dirección de memoria lineal
+ 19+  C042              ;      para acceder o modificar el estado de una celda en el array TABLERO_ACTUAL.
+ 20+  C042              ; NOTAS: El cálculo asume un tamaño de fila de 7 bytes para el TABLERO_ACTUAL (definido en variables.asm).
+ 21+  C042              ;        La rutina realiza la operación: IX = TABLERO_ACTUAL + (L * 7) + H.
+ 22+  C042              U_CALC_TABLERO_POS:
+ 23+  C042 7D               LD A, L                    ; Guarda columna (L)
+ 24+  C043 47               LD B, A                    ; guarda L en B
+ 25+  C044 87               ADD A, A                   ; A = L * 2
+ 26+  C045 87               ADD A, A                   ; A = L * 4
+ 27+  C046 87               ADD A, A                   ; A = L * 8
+ 28+  C047 90               SUB B                      ; A = L * 7 (ya que 8L - L = 7L)
+ 29+  C048 84               ADD A, H                   ; A = (L * 7) + H
+ 30+  C049
+ 31+  C049 DD 21 19 80      LD IX, TABLERO_ACTUAL      ; Dirección de (0,0)
+ 32+  C04D 16 00            LD D, 0
+ 33+  C04F 5F               LD E, A                    ; DE = desplazamiento
+ 34+  C050 DD 19            ADD IX, DE                 ; IX apunta a tablero actual (h,l)
+ 35+  C052
+ 36+  C052 C9               RET
+ 37+  C053
+ 38+  C053              ; U_ESPERAR
+ 39+  C053              ; RECIBE:
+ 40+  C053              ;   - Nada
+ 41+  C053              ; DEVUELVE:
+ 42+  C053              ;   - Nada
+ 43+  C053              ; USO: Genera una pausa o retraso en la ejecución del programa.
+ 44+  C053              ; NOTAS: La duración del retraso es fija y está determinada por el valor inicial de BC
+ 45+  C053              ;        y la duración de las instrucciones dentro de ESPERAR_LOOP.
+ 46+  C053              U_ESPERAR:
+ 47+  C053 C5               PUSH BC
+ 48+  C054 01 7B 2C         LD BC, 11387
+ 49+  C057
+ 50+  C057              ; ESPERAR_LOOP (subrutina de U_ESPERAR)
+ 51+  C057              ; RECIBE:
+ 52+  C057              ;   BC: Contador para la duración del bucle.
+ 53+  C057              ; DEVUELVE:
+ 54+  C057              ;   - Nada
+ 55+  C057              ; USO: Bucle principal de la rutina de espera. Decrementa BC hasta llegar a cero.
+ 56+  C057              ; NOTAS: Es una subrutina interna de U_ESPERAR. No debe llamarse directamente.
+ 57+  C057              ESPERAR_LOOP:
+ 58+  C057 0B               DEC BC                     ; 6C
+ 59+  C058 78               LD A, B                    ; 4C
+ 60+  C059 B1               OR C                       ; 4C
+ 61+  C05A 00               NOP                        ; 4C
+ 62+  C05B 00               NOP                        ; 4C
+ 63+  C05C 00               NOP                        ; 4C
+ 64+  C05D 20 F8            JR NZ, ESPERAR_LOOP        ; 12C
+ 65+  C05F
+ 66+  C05F C1               POP BC
+ 67+  C060 C9               RET
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\utilities.asm
+ 21   C061
+ 22   C061              ; INICIO: Punto de entrada principal del programa.
+ 23   C061              ; Muestra la pantalla de bienvenida y espera la entrada del usuario para iniciar el juego o salir.
+ 24   C061              INICIO:
+ 25   C061 CD A2 BB         CALL GB_BIENVENIDA           ; Dibuja pantalla de bienvenida
+ 26   C064 CD 51 80         CALL K_SON                   ; Lee teclado (S/N)
+ 27   C067 7A               LD A, D
+ 28   C068 32 A0 85         LD (CHAR_CARACTER), A        ; Guarda la tecla pulsada
+ 29   C06B 3E 06            LD A, COLOR_TEXTO_AMARILLO
+ 30   C06D CD 07 BC         CALL GB_PRINT_CHAR_SON       ; Imprime la tecla pulsada
+ 31   C070 3A A0 85         LD A, (CHAR_CARACTER)
+ 32   C073 FE 53            CP 'S'
+ 33   C075 CC AA C0         CALL Z, LOGICA_JUEGO         ; Si se pulsó 'S', comienza la lógica del juego
+ 34   C078 FE 4E            CP 'N'
+ 35   C07A CC 7D C0         CALL Z, ADIOS                ; Si se pulsó 'N', muestra pantalla de despedida
+ 36   C07D
+ 37   C07D              ; ADIOS: Muestra la pantalla de despedida y termina el programa.
+ 38   C07D              ADIOS:
+ 39   C07D CD 13 BC         CALL GB_ADIOS                ; Dibuja pantalla de adiós
+ 40   C080              ; FINAL: Bucle de espera antes de detener la ejecución (HALT).
+ 41   C080              FINAL: ; Bucle final (espera y halt)
+ 42   C080 06 0A            LD B, 10
+ 43   C082 CD 53 C0         CALL U_ESPERAR
+ 44   C085 10 F9            DJNZ FINAL
+ 45   C087 76               HALT
+ 46   C088
+ 47   C088              ; FIN_NEXT: Gestiona la pantalla de fin de partida (victoria).
+ 48   C088              ; Pregunta al usuario si desea jugar de nuevo o salir.
+ 49   C088              FIN_NEXT:
+ 50   C088 CD 3A BC         CALL GB_FIN_NEXT             ; Dibuja pantalla de fin y pregunta S/N
+ 51   C08B CD 51 80         CALL K_SON                   ; Lee teclado (S/N)
+ 52   C08E 7A               LD A, D
+ 53   C08F FE 53            CP 'S'
+ 54   C091 CC AA C0         CALL Z, LOGICA_JUEGO         ; Si se pulsó 'S', inicia nuevo juego
+ 55   C094 FE 4E            CP 'N'
+ 56   C096 CC 7D C0         CALL Z, ADIOS                ; Si se pulsó 'N', muestra pantalla de despedida
+ 57   C099
+ 58   C099              ; EMPATE: Gestiona la pantalla de empate.
+ 59   C099              ; Pregunta al usuario si desea jugar de nuevo o salir.
+ 60   C099              EMPATE:
+ 61   C099 CD 46 BC         CALL GB_EMPATE
+ 62   C09C CD 51 80         CALL K_SON                   ; Lee teclado (S/N)
+ 63   C09F 7A               LD A, D
+ 64   C0A0 FE 53            CP 'S'
+ 65   C0A2 CC AA C0         CALL Z, LOGICA_JUEGO         ; Si se pulsó 'S', inicia nuevo juego
+ 66   C0A5 FE 4E            CP 'N'
+ 67   C0A7 CC 7D C0         CALL Z, ADIOS                ; Si se pulsó 'N', muestra pantalla de despedida
+ 68   C0AA
+ 69   C0AA              ; LOGICA_JUEGO: Prepara el entorno para una nueva partida.
+ 70   C0AA              ; Dibuja el tablero e inicializa las variables del juego.
+ 71   C0AA              LOGICA_JUEGO:
+ 72   C0AA CD 9C BC         CALL GB_PTLLA_INICIO_DE_JUEGO ; Dibuja pantalla de inicio de juego
+ 73   C0AD CD D7 BD         CALL LF_INICIALIZACION        ; Inicializa condiciones del juego
+ 74   C0B0              ; BUCLE_JUEGO: Bucle principal del juego, se repite en cada turno.
+ 75   C0B0              ; Cambia de jugador y gestiona la siguiente jugada.
+ 76   C0B0              BUCLE_JUEGO:
+ 77   C0B0 CD E1 BD         CALL LF_SWITCH_JUGADOR        ; Cambia de jugador
+ 78   C0B3              ; GESTIONAR_JUGADA: Muestra la ficha del jugador actual en la parte superior del tablero.
+ 79   C0B3              GESTIONAR_JUGADA:
+ 80   C0B3 CD 4C BD         CALL GC_COLOR_JUGADOR_ACTUAL  ; Muestra el jugador actual en pantalla (HL = $5845)
+ 81   C0B6              ; JUGADA: Bucle de gestión de la entrada del jugador.
+ 82   C0B6              ; Espera una tecla válida (movimiento o soltar ficha), la valida y actúa en consecuencia.
+ 83   C0B6              JUGADA:
+ 84   C0B6 CD 74 80         CALL K_LR_E             ; Lee entrada (Q/W/O/P/ENTER)
+ 85   C0B9 7A               LD A, D
+ 86   C0BA F5               PUSH AF
+ 87   C0BB CD CA BF         CALL LC_VALIDPLAY             ; Comprueba si la jugada es válida
+ 88   C0BE FE 01            CP 1
+ 89   C0C0 28 F4            JR Z, JUGADA                  ; Si no fue válida, espera nueva jugada
+ 90   C0C2 F1               POP AF
+ 91   C0C3 FE 51            CP 'Q'
+ 91   C0C5 CC 28 BE       CALL Z, LF_JUGADA_DESPLAZAMIENTO ; Desplaza ficha a la derecha
+ 92   C0C8 FE 57            CP 'W'
+ 92   C0CA CC 28 BE      CALL Z, LF_JUGADA_DESPLAZAMIENTO ; Desplaza ficha a la izquierda
+ 93   C0CD FE 49            CP 'I'
+ 93   C0CF CC 28 BE       CALL Z, LF_JUGADA_DESPLAZAMIENTO ; Desplaza ficha a la derecha
+ 94   C0D2 FE 4F            CP 'O'
+ 94   C0D4 CC 28 BE      CALL Z, LF_JUGADA_DESPLAZAMIENTO ; Desplaza ficha a la izquierda
+ 95   C0D7 FE FF            CP $FF
+ 95   C0D9 28 DB          JR Z, JUGADA
+ 96   C0DB FE 45            CP 'E'
+ 96   C0DD CC E7 C0       CALL Z, PROCESAR_JUGADA_FINAL
+ 97   C0E0 FE 50            CP 'P'
+ 97   C0E2 CC E7 C0       CALL Z, PROCESAR_JUGADA_FINAL             ; Ejecuta acción de soltar ficha
+ 98   C0E5
+ 99   C0E5 18 CF            JR JUGADA
+100   C0E7              ; PROCESAR_JUGADA_FINAL: Procesa la acción de soltar una ficha.
+101   C0E7              ; Realiza la animación de caída, comprueba el resultado de la jugada (victoria, empate o continuar)
+102   C0E7              ; y salta a la sección correspondiente.
+103   C0E7              PROCESAR_JUGADA_FINAL:
+104   C0E7 CD AC BD         CALL GC_ENTER             ; La ficha cae
+105   C0EA
+106   C0EA                  ; Comprueba el resultado de la jugada.
+107   C0EA CD 3F BE         CALL LC_COMPROBAR_RESULTADO
+108   C0ED FE 00            CP 0
+109   C0EF 28 97            JR Z, FIN_NEXT      ; Si A=0, hay un ganador.
+110   C0F1
+111   C0F1                  ; Si no hay ganador, comprueba si es empate o si el juego continúa.
+112   C0F1                  ; LC_COMPROBAR_RESULTADO devuelve A=32 para empate, A=128 para continuar.
+113   C0F1 FE 40            CP 64               ; Comparación para diferenciar entre empate y continuar.
+114   C0F3 38 A4            JR C, EMPATE        ; Si A < 64 (es 32), es un empate.
+115   C0F5 18 B9            JR BUCLE_JUEGO      ; Si no, el juego continúa.
+# file closed: C:\Users\luisx\OneDrive - UFV\curso2\AOC\ejerYpruebas\CONECTA4_Z80\main.asm
